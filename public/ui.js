@@ -18,7 +18,8 @@ const icons = {
   back: '<path d="M20 12H5m6-6-6 6 6 6"/>',
   calendar: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4m-5 4h18"/>',
   clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
-  spark: '<path d="M12 2l2.2 6.8L21 11l-6.8 2.2L12 20l-2.2-6.8L3 11l6.8-2.2L12 2Z"/>',
+  broom: '<path d="M14 3 9.5 12.5M7 12h7l3 9H4l3-9Zm1.5 3.5L8 21m4.5-5.5V21"/>',
+  alert: '<path d="M12 3 2 20h20L12 3Zm0 6v5m0 3h.01"/>',
   chart: '<path d="M4 20h17M7 17v-4m5 4V9m5 8V5"/>',
   check: '<path d="m5 12 4 4L19 6"/>',
   search: '<circle cx="10.5" cy="10.5" r="5.5"/><path d="m15 15 5 5"/>',
@@ -40,13 +41,30 @@ const full = new Intl.DateTimeFormat('id-ID', { timeZone: zone, weekday: 'long',
 const time = new Intl.DateTimeFormat('id-ID', { timeZone: zone, hour: '2-digit', minute: '2-digit' });
 export const date = value => value ? local.format(new Date(value)) + ' WIB' : '—';
 export const fullDate = value => full.format(new Date(value));
+const birthFormat = new Intl.DateTimeFormat('id-ID', { timeZone: 'UTC', dateStyle: 'long' });
+export const birthDate = value => value ? birthFormat.format(new Date(value + 'T00:00:00Z')) : '—';
 export const clock = value => time.format(new Date(value)) + ' WIB';
+const dayKey = new Intl.DateTimeFormat('en-CA', { timeZone: zone });
+// Time only when the event is today (WIB); otherwise include the date so yesterday is never read as today.
+export const when = (value, now) => dayKey.format(new Date(value)) === dayKey.format(new Date(now)) ? 'Hari ini ' + clock(value) : date(value);
+export function elapsed(from, to) {
+  const total = Math.max(0, Math.round((Date.parse(to) - Date.parse(from)) / 60_000));
+  const hours = Math.floor(total / 60);
+  return (hours ? hours + ' jam ' : '') + (total % 60) + ' mnt';
+}
 export const number = (value, digits = 1) => new Intl.NumberFormat('id-ID', { maximumFractionDigits: digits }).format(value);
 export const dateInput = value => new Date(new Date(value).getTime() + 7 * 3_600_000).toISOString().slice(0, 16);
 export const person = (state, id) => state.users.find(user => user.id === id)?.name ?? 'Belum ditetapkan';
 export const profession = (state, id) => state.roles[state.users.find(user => user.id === id)?.role] ?? 'Petugas';
 export const bedLabels = { ready: 'Tersedia', occupied: 'Terisi', cleaning: 'Pembersihan', inactive: 'Nonaktif' };
-export const noteTypes = { assessmentDoctor: 'Asesmen medis', assessmentNurse: 'Asesmen keperawatan', visit: 'Visite dokter', observation: 'Observasi', nursing: 'CPPT keperawatan' };
+export const noteTypes = {
+  assessmentDoctor: 'Asesmen medis', assessmentNurse: 'Asesmen keperawatan', visit: 'Visite dokter', cpptDoctor: 'CPPT dokter',
+  nursing: 'CPPT perawat', observation: 'Observasi',
+};
+const money = new Intl.NumberFormat('id-ID', { maximumFractionDigits: 0 });
+export const rupiah = value => value === null || value === undefined ? '—' : 'Rp' + money.format(value);
+export const wibDay = value => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta' }).format(new Date(value));
+export const itemName = (state, id) => state.items?.find(item => item.id === id)?.name ?? id;
 export const orderTypes = { medication: 'Resep', lab: 'Laboratorium', radiology: 'Radiologi' };
 export const openTask = task => ['Terbuka', 'Ditunda'].includes(task.status);
 export const liveEpisode = episode => episode.status !== 'closed';
