@@ -6,15 +6,23 @@ import { api, readForm } from './api.js';
 import { ActionDialog } from './dialog.jsx';
 import { Icon, Template } from './template.jsx';
 import { Visits } from './visits.jsx';
+import { BillingPage } from './billing.jsx';
+import { Cppt, Observations } from './clinical-notes.jsx';
+import { ExamDashboard, InpatientDashboard } from './dashboards.jsx';
+import { DoctorWorkspace, VisitDetail } from './doctor.jsx';
+import { TariffsPage } from './tariffs.jsx';
 import { empty, fullDate, heading, initials } from '../public/ui.js';
 import {
-  bedsView, billingView, dashboard, episodeView, integrationView, masterView, navGroups, patientsView,
+  bedsView, episodeView, integrationView, masterView, navGroups, patientsView,
   reportResults, reportView, routeName, workView,
 } from '../public/views.js';
 
-const roleHomes = { nurse: 'nurse', doctor: 'doctor', pharmacy: 'pharmacy', lab: 'support', radiology: 'support', cashier: 'billing', loket: 'visits', manager: 'report', admin: 'dashboard' };
+const roleHomes = { nurse: 'dashboard', doctor: 'doctor/exam', pharmacy: 'pharmacy', lab: 'support', radiology: 'support', cashier: 'billing', loket: 'visits', manager: 'report', admin: 'dashboard' };
 const routes = new Map(navGroups.flatMap(([, entries]) => entries).map(([id, , , roles]) => [id, roles]));
 routes.set('episode');
+routes.set('visit', ['admin', 'loket', 'doctor', 'nurse', 'lab', 'radiology', 'manager']);
+// Filter tab episode disimpan per episode agar pilihan pada satu pasien tidak menyaring pasien lain.
+const filterKey = (page, id, tab) => (page === 'episode' ? 'episode:' + id + ':' + (tab ?? '') : page);
 
 function locationRoute() {
   return location.hash.slice(1).split('/').map(value => {
@@ -60,11 +68,24 @@ function Page({ state, page, id, tab, filters, report, onFilter }) {
   if (allowed && !allowed.includes(state.user.role)) {
     return <Template html={heading('Akses sesuai peran', 'Buka menu yang tersedia untuk akun demo Anda.') + empty('Layar ini tersedia untuk profesi lain.')} />;
   }
+  const filter = filters[filterKey(page, id, tab)] ?? {};
   if (page === 'visits') return <Visits state={state} filter={filters.visits ?? {}} onFilter={onFilter} />;
+  if (page === 'dashboard') return <InpatientDashboard state={state} />;
+  if (page === 'exam-dashboard') return <ExamDashboard state={state} filter={filter} onFilter={onFilter} />;
+  if (page === 'doctor' && ['doctor', 'admin'].includes(state.user.role)) return <DoctorWorkspace state={state} tab={id} filter={filter} onFilter={onFilter} />;
+  if (page === 'visit') return <VisitDetail state={state} id={id} />;
+  if (page === 'billing') return <BillingPage state={state} id={id} filter={filter} onFilter={onFilter} />;
+  if (page === 'tariffs') return <TariffsPage state={state} />;
+  if (page === 'episode' && ['notes', 'observations'].includes(tab)) {
+    const episode = state.episodes.find(item => item.id === id);
+    if (episode?.details) {
+      const Section = tab === 'notes' ? Cppt : Observations;
+      return <Template html={episodeView(state, id, tab)} slots={{ 'episode-react': <Section state={state} episode={episode} filter={filter} onFilter={onFilter} /> }} />;
+    }
+  }
   const bedStatus = tab && tab !== 'all' ? tab : '';
   const bedRoom = state.rooms.some(room => room.id === id) ? id : '';
   const pages = {
-    dashboard: () => dashboard(state),
     patients: () => patientsView(state, 'patients', filters.patients ?? {}),
     history: () => patientsView(state, 'history', filters.history ?? {}),
     beds: () => bedsView(state, id, { bedStatus }),
@@ -73,7 +94,6 @@ function Page({ state, page, id, tab, filters, report, onFilter }) {
     doctor: () => workView(state, 'doctor'),
     pharmacy: () => workView(state, 'pharmacy'),
     support: () => workView(state, 'support'),
-    billing: () => billingView(state, id),
     integration: () => integrationView(state),
     master: () => masterView(state),
     report: () => reportView(state),
@@ -189,7 +209,8 @@ function App() {
   }
 
   function updateFilter(name, value) {
-    setFilters(current => ({ ...current, [page]: { ...current[page], [name]: value } }));
+    const key = filterKey(page, id, tab);
+    setFilters(current => ({ ...current, [key]: { ...current[key], [name]: value } }));
   }
 
   function handleChange(event) {

@@ -3,7 +3,7 @@ import { filterVisits, visitTable } from '../public/views.js';
 import { Icon, Template } from './template.jsx';
 
 const statuses = [
-  ['', 'Semua status'], ['exam', 'Menunggu pemeriksaan'], ['inpatient', 'Perlu rawat inap'],
+  ['', 'Semua status'], ['exam', 'Menunggu pemeriksaan'], ['examining', 'Sedang diperiksa'], ['inpatient', 'Perlu rawat inap'],
   ['done', 'Selesai pelayanan'], ['referred', 'Dirujuk'], ['admitted', 'Masuk rawat inap'],
 ];
 

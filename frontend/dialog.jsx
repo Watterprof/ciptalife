@@ -32,17 +32,24 @@ function AdmissionFields({ state, visit }) {
 }
 
 function DecisionFields({ visit }) {
+  const [outcome, setOutcome] = useState(visit.decision?.outcome ?? '');
   return <>
     <p className="form-note">{visit.name} · {visit.rm} · {visit.poli || visit.unit} · Keluhan: {visit.reason}</p>
-    <SelectField label="Keputusan dokter" name="outcome" required defaultValue={visit.decision?.outcome ?? ''}
-      options={['Rawat Inap', 'Selesai pelayanan', 'Rujuk RS']} placeholder="Pilih keputusan" />
+    <SelectField label="Keputusan dokter" name="outcome" required value={outcome} onChange={event => setOutcome(event.target.value)}
+      options={[['Rawat Inap', 'Rawat inap'], ['Selesai pelayanan', 'Lanjut pelayanan rawat jalan / selesai'], ['Rujuk RS', 'Rujuk ke rumah sakit']]} placeholder="Pilih keputusan" />
     <label><span>Alasan atau catatan keputusan<Required /></span>
       <textarea name="text" required maxLength={2500} rows={3} defaultValue={visit.decision?.text} />
     </label>
+    {outcome === 'Rujuk RS' && <>
+      <label><span>Tujuan rujukan<Required /></span><input name="destination" required maxLength={200} defaultValue={visit.referral?.destination} /></label>
+      <label><span>Kondisi pasien saat dirujuk<Required /></span><textarea name="condition" required maxLength={1000} rows={2} defaultValue={visit.referral?.condition} /></label>
+      <label><span>Serah terima (opsional)</span><textarea name="handover" maxLength={1000} rows={2} defaultValue={visit.referral?.handover} placeholder="Petugas pendamping, transportasi, penerima di RS tujuan" /></label>
+    </>}
+    {outcome === 'Rawat Inap' && <p className="form-note">Setelah disimpan, petugas admisi melihat tombol Lanjutkan ke rawat inap pada kunjungan ini.</p>}
   </>;
 }
 
-const conditionalFields = new Set(['type', 'mode', 'outcome', 'status']);
+const conditionalFields = new Set(['type', 'mode', 'outcome', 'status', 'kind']);
 
 export function ActionDialog({ state, popup, onClose, onSubmit, busy, error }) {
   const { action, context } = popup;
@@ -58,6 +65,8 @@ export function ActionDialog({ state, popup, onClose, onSubmit, busy, error }) {
     ...(action === 'plan' && { outcome: 'Lanjut rawat' }),
     ...(action === 'administer' && { status: 'Diberikan' }),
     ...(action === 'allergy' && { status: '' }),
+    ...(action === 'instruction' && { kind: 'umum' }),
+    ...(action === 'order' && context.type !== 'medication' && { type: 'lab' }),
   }));
   const dialogRef = useRef(null);
   const errorRef = useRef(null);
@@ -82,6 +91,11 @@ export function ActionDialog({ state, popup, onClose, onSubmit, busy, error }) {
     allergyDetail: values.status === 'Ada alergi',
     verified: values.status === 'Diberikan',
     exception: values.status && values.status !== 'Diberikan',
+    kindUmum: values.kind === 'umum',
+    kindTindakan: values.kind === 'tindakan',
+    kindBmhp: values.kind === 'bmhp',
+    orderLab: values.type === 'lab',
+    orderRadiology: values.type === 'radiology',
   };
 
   const dismiss = () => { if (!busy && !creating) onClose(); };

@@ -57,7 +57,14 @@ export const dateInput = value => new Date(new Date(value).getTime() + 7 * 3_600
 export const person = (state, id) => state.users.find(user => user.id === id)?.name ?? 'Belum ditetapkan';
 export const profession = (state, id) => state.roles[state.users.find(user => user.id === id)?.role] ?? 'Petugas';
 export const bedLabels = { ready: 'Tersedia', occupied: 'Terisi', cleaning: 'Pembersihan', inactive: 'Nonaktif' };
-export const noteTypes = { assessmentDoctor: 'Asesmen medis', assessmentNurse: 'Asesmen keperawatan', visit: 'Visite dokter', observation: 'Observasi', nursing: 'CPPT keperawatan' };
+export const noteTypes = {
+  assessmentDoctor: 'Asesmen medis', assessmentNurse: 'Asesmen keperawatan', visit: 'Visite dokter', cpptDoctor: 'CPPT dokter',
+  nursing: 'CPPT perawat', observation: 'Observasi',
+};
+const money = new Intl.NumberFormat('id-ID', { maximumFractionDigits: 0 });
+export const rupiah = value => value === null || value === undefined ? '—' : 'Rp' + money.format(value);
+export const wibDay = value => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta' }).format(new Date(value));
+export const itemName = (state, id) => state.items?.find(item => item.id === id)?.name ?? id;
 export const orderTypes = { medication: 'Resep', lab: 'Laboratorium', radiology: 'Radiologi' };
 export const openTask = task => ['Terbuka', 'Ditunda'].includes(task.status);
 export const liveEpisode = episode => episode.status !== 'closed';
