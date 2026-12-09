@@ -1,19 +1,19 @@
-import { bedLabels, dateInput, h, icon, noteTypes, options } from './ui.js';
+import { dateInput, h, icon, noteTypes, options } from './ui.js';
 
-const input = (name, label, config = {}) => '<label><span>' + h(label) + (config.optional ? ' (opsional)' : '') +
+const required = '<span class="req" aria-hidden="true"> *</span>';
+const input = (name, label, config = {}) => '<label><span>' + h(label) + (config.optional ? ' (opsional)' : required) +
   '</span><input name="' + name + '" type="' + (config.type ?? 'text') + '" value="' + h(config.value) + '"' +
   (config.min ? ' min="' + h(config.min) + '"' : '') + (config.max ? ' max="' + h(config.max) + '"' : '') +
-  (config.placeholder ? ' placeholder="' + h(config.placeholder) + '"' : '') + (config.optional ? '' : ' required') + '></label>';
-const text = (name, label, config = {}) => '<label><span>' + h(label) + (config.optional ? ' (opsional)' : '') +
+  (config.placeholder ? ' placeholder="' + h(config.placeholder) + '"' : '') + (config.attrs ?? '') + (config.optional ? '' : ' required') + '></label>';
+const text = (name, label, config = {}) => '<label><span>' + h(label) + (config.optional ? ' (opsional)' : required) +
   '</span><textarea name="' + name + '" rows="3" maxlength="2500"' + (config.optional ? '' : ' required') + '>' + h(config.value) + '</textarea></label>';
-const select = (name, label, entries, chosen, placeholder = '') => '<label><span id="field-' + name + '-label">' + h(label) +
-  '</span><select name="' + name + '" aria-labelledby="field-' + name + '-label" required>' +
+const select = (name, label, entries, chosen, placeholder = '', optional = false) => '<label><span id="field-' + name + '-label">' + h(label) +
+  (optional ? ' (opsional)' : required) + '</span><select name="' + name + '" aria-labelledby="field-' + name + '-label"' + (optional ? '' : ' required') + '>' +
   options(placeholder ? [['', placeholder], ...entries] : entries, chosen) + '</select></label>';
 const check = (name, label) => '<label class="check-field"><input type="checkbox" name="' + name + '"><span>' + h(label) + '</span></label>';
 const group = (id, content) => '<div class="conditional" data-group="' + id + '">' + content + '</div>';
 const hidden = (name, value) => '<input type="hidden" name="' + name + '" value="' + h(value) + '">';
 const at = (state, label = 'Waktu aktual (WIB)') => input('at', label, { type: 'datetime-local', value: dateInput(new Date()) });
-const rooms = state => state.rooms.map(room => [room.id, room.name + ' · ' + room.className]);
 const people = (state, role, exclude = []) => state.users.filter(item => item.role === role && !exclude.includes(item.id)).map(item => [item.id, item.name]);
 const fields = {
   observation: note => group('observation',
@@ -26,11 +26,15 @@ const fields = {
 export function getForm(state, action, context) {
   const episode = state.episodes.find(item => item.id === context.episode);
   const note = episode?.notes?.find(item => item.id === context.item);
+  const visit = state.visits?.find(item => item.id === context.visit);
   const labels = {
     session: ['Ganti akun demo', 'Pilih petugas yang akan menjalankan langkah berikutnya.', 'Gunakan akun'],
-    register: ['Daftarkan pasien', 'Pilih rekam medis yang sudah ada dan tentukan asal pasien.', 'Simpan pendaftaran'],
-    assign: ['Terima dan pilih bed', 'Bed yang siap ditampilkan menurut ruang perawatan.', 'Terima pasien'],
+    registerVisit: ['Daftarkan pasien', 'Pendaftaran kunjungan awal ke Poli atau IGD. Rawat inap dibuka setelah dokter memeriksa.', 'Daftarkan kunjungan'],
+    visitDecision: ['Catat keputusan dokter', 'Keputusan Rawat Inap membuka tindakan lanjutkan ke rawat inap bagi petugas admisi.', 'Simpan keputusan'],
+    admit: ['Lanjutkan ke rawat inap', 'Data pasien, kunjungan asal, penjamin, dan alasan diambil dari kunjungan dan keputusan dokter.', 'Simpan admisi'],
+    assign: ['Tetapkan bed', 'Pasien berstatus Menunggu Penempatan menjadi Dirawat setelah bed ditetapkan.', 'Tetapkan bed'],
     transfer: ['Pindah ruang', 'Penempatan asal ditutup saat penempatan baru dimulai.', 'Simpan mutasi'],
+    allergy: ['Catat status alergi', 'Status ini dibaca perawat sebelum mencatat pemberian obat.', 'Simpan status alergi'],
     team: ['Tambah dokter', 'Dokter pertama pada daftar menjadi dokter utama di demo ini.', 'Tambah ke tim'],
     note: ['Tambah catatan', 'Catatan tersimpan dengan identitas akun dan waktu aktual.', 'Simpan catatan'],
     amend: ['Amendemen catatan', 'Versi lama tetap dapat dibaca.', 'Simpan amendemen'],
@@ -62,15 +66,6 @@ export function getForm(state, action, context) {
     case 'session':
       body = select('user', 'Akun', state.users.map(user => [user.id, user.name + ' · ' + state.roles[user.role]]), context.user ?? state.user.id);
       break;
-    case 'register':
-      body = '<label><span>Saring rekam medis (opsional)</span><span class="input-icon">' + icon('search') +
-        '<input type="search" name="patientSearch" placeholder="Cari nama atau nomor RM" autocomplete="off"></span></label>' +
-        select('rm', 'Pasien', state.patients.map(patient => [patient.rm, patient.name + ' · ' + patient.rm]), '', 'Pilih pasien') +
-        '<div class="form-grid">' + select('source', 'Asal pasien', ['IGD', 'Rawat Jalan', 'Langsung']) +
-        select('payer', 'Penjamin', ['BPJS', 'Umum', 'Penjamin lainnya']) + '</div>' +
-        group('origin', select('origin', 'Kunjungan asal', [], '', 'Pilih pasien terlebih dahulu')) +
-        select('room', 'Ruang tujuan', rooms(state)) + at(state, 'Waktu masuk (WIB)') + text('text', 'Alasan rawat inap');
-      break;
     case 'assign':
     case 'transfer': {
       const beds = state.beds.filter(bed => bed.status === 'ready').sort((a, b) => Number(b.room === episode?.room) - Number(a.room === episode?.room));
@@ -79,6 +74,11 @@ export function getForm(state, action, context) {
       if (action === 'transfer') body += text('text', 'Alasan mutasi');
       break;
     }
+    case 'allergy':
+      body = '<p class="form-note">Status saat ini: ' + h(episode?.allergy ?? 'Belum diverifikasi') + '</p>' +
+        select('status', 'Status alergi', ['Tidak ada alergi', 'Ada alergi'], '', 'Pilih status') +
+        group('allergyDetail', text('text', 'Zat pemicu dan reaksi')) + at(state, 'Waktu verifikasi (WIB)');
+      break;
     case 'team':
       body = select('doctor', 'Dokter', people(state, 'doctor', episode?.doctors), '', 'Pilih dokter');
       break;
@@ -99,7 +99,8 @@ export function getForm(state, action, context) {
       break;
     case 'changeTask':
       body = select('mode', 'Perubahan', ['Ubah instruksi', 'Hentikan']) +
-        group('instruction', text('text', 'Instruksi baru', { value: episode?.tasks.find(task => task.id === context.item)?.title })) +
+        group('instruction', text('text', 'Instruksi baru', { value: episode?.tasks.find(task => task.id === context.item)?.title }) +
+          input('due', 'Jadwal baru (WIB)', { type: 'datetime-local', optional: true })) +
         text('reason', 'Alasan perubahan');
       break;
     case 'performTask':
@@ -113,10 +114,11 @@ export function getForm(state, action, context) {
       break;
     case 'dispense': body = text('text', 'Jumlah dan catatan penyerahan'); break;
     case 'administer': {
-      body = '<p class="form-note">Status alergi: ' + h(episode?.allergy ?? 'Belum diverifikasi') + '</p>' +
+      body = (episode?.allergyCheck ? '<p class="form-note">Status alergi: <strong>' + h(episode.allergy) + '</strong></p>' :
+        '<p class="form-warning" role="note">' + icon('alert') + 'Status alergi belum dicatat. Pemberian “Diberikan” akan ditolak sampai status alergi dicatat dari tab Ringkasan.</p>') +
         input('slot', 'Jadwal pemberian', { placeholder: 'Contoh: dosis pagi 9 Desember' }) + at(state) +
         select('status', 'Status pemberian', ['Diberikan', 'Ditunda', 'Ditolak']) +
-        group('verified', check('verified', 'Saya telah memverifikasi identitas, resep, dan alergi pasien.')) +
+        group('verified', check('verified', 'Saya telah memverifikasi identitas pasien dan resep di samping tempat tidur.')) +
         group('exception', text('text', 'Alasan pengecualian'));
       break;
     }
@@ -140,7 +142,9 @@ export function getForm(state, action, context) {
       break;
     case 'bedStatus':
       body = select('status', 'Status bed', Object.entries(bedLabels).filter(([key]) => key !== 'occupied' &&
-        (key !== 'inactive' || state.user.role === 'admin')), state.beds.find(bed => bed.id === context.bed)?.status);
+        (key !== 'inactive' || state.user.role === 'admin')), state.beds.find(bed => bed.id === context.bed)?.status) +
+        text('reason', 'Alasan perubahan', { optional: true }) +
+        '<p class="form-note">Alasan wajib bila bed diaktifkan atau dinonaktifkan karena mengubah kapasitas operasional.</p>';
       break;
     case 'addRoom':
       body = input('name', 'Nama ruang') + '<div class="form-grid">' + input('id', 'Kode ruang') +
@@ -154,42 +158,9 @@ export function getForm(state, action, context) {
       break;
   }
   const [title, description, submit] = labels[action];
-  return '<div class="dialog-head"><div><h2 id="dialog-title">' + h(title) + '</h2><p>' + h(description) + '</p>' +
-    (episode ? '<small>' + h(episode.name + ' · ' + episode.rm + ' · ' + episode.id) + '</small>' : '') +
-    '</div><button class="icon-button" type="button" data-close aria-label="Tutup formulir">' + icon('close') + '</button></div>' +
-    '<form id="action-form"><div class="dialog-content">' + hidden('action', action) +
-    ['episode', 'item', 'bed', 'room'].filter(key => context[key]).map(key => hidden(key, context[key])).join('') +
-    body + '<p class="form-error" id="form-error" role="alert" tabindex="-1" hidden></p></div>' +
-    '<div class="dialog-footer"><button class="button outline" type="button" data-close>Batal</button><button class="button primary" type="submit">' +
-    h(submit) + '</button></div></form>';
-}
-
-export function syncForm(form, state) {
-  const get = name => form.elements.namedItem(name)?.value;
-  const action = get('action');
-  const setGroup = (name, active) => {
-    const element = form.querySelector('[data-group="' + name + '"]');
-    if (!element) return;
-    element.hidden = !active;
-    element.querySelectorAll('input, select, textarea').forEach(control => { control.disabled = !active; });
+  const subject = episode ?? visit;
+  return {
+    title, description, submit, body,
+    identity: subject && [subject.name, subject.rm, subject.id].join(' · '),
   };
-  if (action === 'register') {
-    const filtered = (get('patientSearch') ?? '').trim().toLowerCase();
-    const currentRM = get('rm');
-    const list = state.patients.filter(patient => (patient.rm + ' ' + patient.name).toLowerCase().includes(filtered));
-    form.elements.rm.innerHTML = options([['', list.length ? 'Pilih pasien' : 'Pasien tidak ditemukan'],
-      ...list.map(patient => [patient.rm, patient.name + ' · ' + patient.rm])], currentRM);
-    const patient = state.patients.find(item => item.rm === get('rm'));
-    const records = patient?.origins.filter(item => item.source === get('source')) ?? [];
-    const currentOrigin = get('origin');
-    form.elements.origin.innerHTML = options(records.length ? records.map(item => item.id) : [['', 'Pilih pasien terlebih dahulu']], currentOrigin);
-    setGroup('origin', get('source') !== 'Langsung');
-  }
-  setGroup('diagnosis', ['assessmentDoctor', 'visit'].includes(get('type')));
-  setGroup('observation', get('type') === 'observation');
-  setGroup('instruction', get('mode') === 'Ubah instruksi');
-  setGroup('destination', get('outcome') === 'Rujuk RS');
-  setGroup('resume', get('outcome') !== 'Lanjut rawat');
-  setGroup('verified', get('status') === 'Diberikan');
-  setGroup('exception', get('status') !== 'Diberikan');
 }
