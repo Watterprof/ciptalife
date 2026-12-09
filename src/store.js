@@ -1,7 +1,7 @@
 import { DatabaseSync } from 'node:sqlite';
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
-import { seed } from './master.js';
+import { demoState } from './seed.js';
 
 export function openStore(filename) {
   if (filename !== ':memory:') mkdirSync(dirname(filename), { recursive: true });
@@ -14,7 +14,9 @@ export function openStore(filename) {
       revision INTEGER NOT NULL
     ) STRICT;
   `);
-  database.prepare('INSERT OR IGNORE INTO demo_state VALUES (1, ?, 0)').run(JSON.stringify(seed()));
+  if (!database.prepare('SELECT 1 FROM demo_state WHERE id = 1').get()) {
+    database.prepare('INSERT OR IGNORE INTO demo_state VALUES (1, ?, 0)').run(JSON.stringify(demoState()));
+  }
   const load = database.prepare('SELECT data, revision FROM demo_state WHERE id = 1');
   const save = database.prepare('UPDATE demo_state SET data = ?, revision = revision + 1 WHERE id = 1');
   return {
