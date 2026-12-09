@@ -25,9 +25,10 @@ function inCare(store, at) {
   return id;
 }
 function dispensedMedication(store, id) {
-  act(store, 'doctor', 'order', { episode: id, type: 'medication', text: 'Obat sintetis', dose: '1 tablet', route: 'Oral', schedule: '3x sehari', purpose: 'Selama dirawat' });
+  act(store, 'doctor', 'order', { episode: id, type: 'medication', item: 'OBT-001', doseQty: '1', requestedQty: '3', route: 'Oral', schedule: '3x sehari', purpose: 'Selama dirawat' });
   const order = episode(store, id).orders.at(-1).id;
-  act(store, 'pharmacy', 'dispense', { episode: id, item: order, text: '3 tablet' });
+  act(store, 'pharmacy', 'verifyOrder', { episode: id, item: order });
+  act(store, 'pharmacy', 'dispense', { episode: id, item: order, qty: '3', text: '3 tablet' });
   return order;
 }
 
@@ -35,7 +36,7 @@ test('A-02 · Label jadwal beda kapitalisasi tetap satu dosis final; alergi waji
   const store = useStore(t);
   const id = inCare(store);
   const order = dispensedMedication(store, id);
-  const give = slot => act(store, 'nurse', 'administer', { episode: id, item: order, slot, status: 'Diberikan', verified: 'on' });
+  const give = slot => act(store, 'nurse', 'administer', { episode: id, item: order, slot, status: 'Diberikan', verified: 'on', qty: '1' });
   assert.throws(() => give('Dosis pagi'), { status: 409, message: /alergi/ });
   act(store, 'nurse', 'allergy', { episode: id, status: 'Ada alergi', text: 'Amoksisilin, ruam' });
   assert.equal(episode(store, id).allergy, 'Alergi: Amoksisilin, ruam');
@@ -118,7 +119,7 @@ test('A-06 · Perawat tidak dapat mengaktifkan bed nonaktif; admin wajib alasan'
 test('A-07 · Keputusan rujuk, lanjut rawat, lalu pulang tersimpan sebagai riwayat berversi', t => {
   const store = useStore(t);
   const id = inCare(store);
-  act(store, 'doctor', 'plan', { episode: id, outcome: 'Rujuk RS', destination: 'RS Demo', text: 'Resume 1', education: 'Edukasi 1' });
+  act(store, 'doctor', 'plan', { episode: id, outcome: 'Rujuk RS', destination: 'RS Demo', condition: 'Stabil', text: 'Resume 1', education: 'Edukasi 1' });
   act(store, 'doctor', 'plan', { episode: id, outcome: 'Lanjut rawat' });
   act(store, 'doctor', 'plan', { episode: id, outcome: 'Pulang', text: 'Resume 3', education: 'Edukasi 3' });
   const saved = episode(store, id);
@@ -135,7 +136,7 @@ test('A-08 · Kasir tidak dapat mengirim rincian episode yang masih dirawat', t 
   act(store, 'cashier', 'billing', { episode: 'RI-021' });
   act(store, 'cashier', 'billing', { episode: 'RI-021' });
   assert.equal(store.read().billing['RI-021'].sends, 2);
-  assert.equal(Object.keys(store.read().billing['RI-021'].items).length, 3);
+  assert.equal(Object.keys(store.read().billing['RI-021'].items).length, 2);
 });
 
 test('A-09 · Observasi di luar rentang pencatatan ditolak dan disimpan sebagai angka', t => {

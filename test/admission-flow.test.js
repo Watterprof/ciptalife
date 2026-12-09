@@ -33,12 +33,14 @@ test('Pasien lama ditemukan dari nama, RM, atau awal kata; hasil memuat nama, RM
 
 test('Pasien baru: nomor RM berurutan, data ganda ditolak dengan petunjuk RM yang ada', t => {
   const store = useStore(t);
+  const last = Math.max(...store.read().patients.map(item => Number(item.rm.slice(3))));
+  const rmAt = offset => 'RM-' + String(last + offset).padStart(3, '0');
   const created = act(store, 'loket', 'createPatient', { name: 'Rahma Fitri', gender: 'Perempuan', birth: '1990-02-03', nik: '3201010101900001', phone: '0812-3456' });
-  assert.equal(created.rm, 'RM-022');
-  assert.equal(act(store, 'admin', 'createPatient', { name: 'Joko Santoso', gender: 'Laki-laki', birth: '1985-12-30' }).rm, 'RM-023');
+  assert.equal(created.rm, rmAt(1));
+  assert.equal(act(store, 'admin', 'createPatient', { name: 'Joko Santoso', gender: 'Laki-laki', birth: '1985-12-30' }).rm, rmAt(2));
   assert.throws(() => act(store, 'loket', 'createPatient', { name: '  rahma   FITRI ', gender: 'Perempuan', birth: '1990-02-03' }), error => {
     assert.equal(error.status, 409);
-    assert.equal(error.data.existing.rm, 'RM-022');
+    assert.equal(error.data.existing.rm, created.rm);
     return true;
   });
   assert.throws(() => act(store, 'loket', 'createPatient', { name: 'Orang Lain', gender: 'Perempuan', birth: '1991-01-01', nik: '3201010101900001' }), { status: 409 });
@@ -49,7 +51,7 @@ test('Pasien baru: nomor RM berurutan, data ganda ditolak dengan petunjuk RM yan
   assert.throws(() => act(store, 'nurse', 'createPatient', { name: 'Tidak Berwenang', gender: 'Laki-laki', birth: '1991-01-01' }), { status: 403 });
   const rm = created.rm;
   const visit = registerVisit(store, { rm, unit: 'Poli', poli: 'Poli Gigi' });
-  assert.equal(visitOf(store, visit).rm, 'RM-022');
+  assert.equal(visitOf(store, visit).rm, created.rm);
 });
 
 test('Kunjungan: poli wajib untuk Poli, satu kunjungan aktif per pasien, masuk daftar unit tujuan', t => {
