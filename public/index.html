@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0c504a">
+  <title>CiptaLife · Rawat Inap</title>
+  <link rel="icon" href="/assets/logo.avif" type="image/avif">
+  <link rel="stylesheet" href="/styles.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <a class="skip" href="#main">Lewati ke konten</a>
+  <div id="layout" class="layout">
+    <aside class="sidebar" id="sidebar" aria-label="Navigasi modul">
+      <a class="brand" href="#dashboard" aria-label="CiptaLife, dasbor">
+        <img src="/assets/logo.avif" width="500" height="153" alt="CiptaLife">
+      </a>
+      <div id="facility"></div>
+      <nav id="navigation" aria-label="Menu utama"></nav>
+      <div class="sidebar-foot">
+        <span class="demo-dot"></span>
+        <div><strong>Lingkungan demo</strong><small>Data pasien sintetis</small></div>
+      </div>
+    </aside>
+    <div class="page">
+      <header class="topbar">
+        <button class="icon-button menu" type="button" data-menu aria-controls="sidebar" aria-expanded="false" aria-label="Buka menu"></button>
+        <div id="breadcrumb" class="breadcrumbs"></div>
+        <div id="top-actions" class="top-actions"></div>
+      </header>
+      <main id="main" tabindex="-1">
+        <div class="loading">Memuat ruang kerja rawat inap…</div>
+      </main>
+    </div>
+  </div>
+  <dialog id="dialog" aria-labelledby="dialog-title"></dialog>
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+</body>
+</html>
