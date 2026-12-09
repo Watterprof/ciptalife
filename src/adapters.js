@@ -15,10 +15,13 @@ export function sourceCharges(episode) {
 }
 
 export function simulatedCashier(state, episode, actor, now) {
-  const previous = state.billing[episode.id] ?? {};
-  const items = { ...previous.items };
-  for (const charge of sourceCharges(episode)) items[charge.id] = charge;
-  state.billing[episode.id] = { items, at: now, by: actor.id, status: 'Terkirim ke kasir simulasi' };
+  const previous = state.billing[episode.id];
+  // Keyed by source ID: a resend replaces each item instead of adding a duplicate row.
+  const items = Object.fromEntries(sourceCharges(episode).map(charge => [charge.id, charge]));
+  state.billing[episode.id] = {
+    items, at: now, by: actor.id, status: 'Terkirim ke kasir simulasi',
+    sends: (previous?.sends ?? 0) + 1, firstAt: previous?.firstAt ?? previous?.at ?? now,
+  };
   return Object.keys(items).length;
 }
 

@@ -19,6 +19,8 @@ export const users = [
   ['other', 'Admin Fasilitas Lain', 'admin', 'PKM-LAIN'],
 ].map(([id, name, role, facility = FACILITY]) => ({ id, name, role, facility }));
 
+export const poliList = ['Poli Umum', 'Poli Gigi', 'Poli KIA', 'Poli Anak'];
+
 export const services = [
   { id: 'T-001', name: 'Perawatan luka', tariff: 'TARIF-T001' },
   { id: 'T-002', name: 'Pemasangan infus', tariff: 'TARIF-T002' },
@@ -28,7 +30,7 @@ export const services = [
 const names = ['Siti Aminah', 'Budi Santoso', 'Dewi Lestari', 'Ahmad Fauzi',
   'Rina Kartika', 'Hendra Wijaya', 'Nur Aisyah', 'Rina Prameswari', 'Agus Setiawan',
   'Intan Permata', 'Bagus Prakoso', 'Sri Wahyuni', 'Teguh Hidayat', 'Nita Kurnia',
-  'Wahyu Saputra', 'Lina Marlina', 'Fajar Ramadhan', 'Ratih Kusuma'];
+  'Wahyu Saputra', 'Lina Marlina', 'Fajar Ramadhan', 'Ratih Kusuma', 'Maya Anggraini', 'Dedi Kurniawan', 'Putri Handayani'];
 
 export const seedInstant = (day, hour) => new Date('2026-11-' + day + 'T' + hour + ':00:00+07:00').toISOString();
 const relative = (now, hours) => new Date(now.getTime() + hours * 3_600_000).toISOString();
@@ -51,7 +53,7 @@ export function seed(now = new Date()) {
   inactive.status = 'inactive';
   inactive.capacity[0].active = false;
   const patients = names.map((name, index) => ({
-    rm: 'RM-' + String(index + 1).padStart(3, '0'), name, gender: [0, 2, 4, 6, 7, 9, 11, 13, 15, 17].includes(index) ? 'Perempuan' : 'Laki-laki',
+    rm: 'RM-' + String(index + 1).padStart(3, '0'), name, gender: [0, 2, 4, 6, 7, 9, 11, 13, 15, 17, 18, 20].includes(index) ? 'Perempuan' : 'Laki-laki',
     birth: String(1967 + index * 2) + '-05-18',
     origins: [{ id: 'IGD-' + String(131 + index), source: 'IGD' }, { id: 'RJ-' + String(41 + index), source: 'Rawat Jalan' }],
   }));
@@ -91,8 +93,18 @@ export function seed(now = new Date()) {
     ...structuredClone(historical), id: 'RI-022', registration: 'REG-RI-022', source: 'Langsung', origin: '', status: 'waiting',
     admittedAt: relative(now, -1), placements: [], actions: [], diagnosis: '', plan: null, exit: null,
   };
+  const decision = { outcome: 'Rawat Inap', text: 'Dehidrasi sedang, perlu observasi dan cairan intravena.', author: 'doctor', at: relative(now, -1.5) };
+  const finished = { outcome: 'Selesai pelayanan', text: 'Infeksi saluran napas ringan, rawat jalan.', author: 'doctor2', at: relative(now, -2.5) };
+  const visits = [
+    { id: 'KJ-0001', rm: 'RM-019', unit: 'IGD', poli: '', payer: 'BPJS', reason: 'Demam tinggi tiga hari dan lemas.', at: relative(now, -0.75),
+      status: 'exam', author: 'loket', decisions: [], decision: null, episode: null },
+    { id: 'KJ-0002', rm: 'RM-020', unit: 'Poli', poli: 'Poli Umum', payer: 'Umum', reason: 'Nyeri perut dan muntah sejak kemarin.', at: relative(now, -2),
+      status: 'inpatient', author: 'loket', decisions: [decision], decision, episode: null },
+    { id: 'KJ-0003', rm: 'RM-021', unit: 'Poli', poli: 'Poli Anak', payer: 'BPJS', reason: 'Batuk pilek ringan.', at: relative(now, -3),
+      status: 'done', author: 'loket', decisions: [finished], decision: finished, episode: null },
+  ];
   return {
-    facility: FACILITY, rooms, beds, patients, episodes: [...episodes, repeat, historical],
+    facility: FACILITY, rooms, beds, patients, visits, episodes: [...episodes, repeat, historical],
     counter: 43, billing: {}, integrations: [], audit: [],
     settings: { radiology: true, shifts: ['Pagi', 'Siang', 'Malam'], facilityName: 'Puskesmas CiptaLife' },
   };

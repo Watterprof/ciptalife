@@ -13,11 +13,16 @@ import { sourceCharges } from '../src/adapters.js';
 const user = id => users.find(item => item.id === id);
 const episode = (store, id) => store.read().episodes.find(item => item.id === id);
 const act = (store, actor, action, input = {}, at) => store.write(state => execute(state, user(actor), { action, ...input }, at));
-const admission = (store, input = {}, at) => act(store, 'loket', 'register', {
-  rm: 'RM-016', source: 'Langsung', room: 'A', payer: 'Umum', text: 'Skenario sintetis', ...input,
-}, at).episode;
+// Kunjungan → keputusan dokter → admisi. Tanpa bed, episode berstatus Menunggu Penempatan.
+const admission = (store, input = {}, at) => {
+  const { rm = 'RM-016', unit = 'IGD', poli, payer = 'Umum', room = 'A', bed } = input;
+  const visit = act(store, 'loket', 'registerVisit', { rm, unit, poli, payer, text: 'Skenario sintetis' }, at).visit;
+  act(store, 'doctor', 'visitDecision', { visit, outcome: 'Rawat Inap', text: 'Perlu rawat inap (skenario sintetis)' }, at);
+  return act(store, 'loket', 'admit', { visit, room, bed }, at).episode;
+};
 const admit = (store, id, bed = 'A-01', now) => act(store, 'nurse', 'assign', { episode: id, bed }, now);
-const team = (store, id, doctor = 'doctor') => act(store, 'nurse', 'team', { episode: id, doctor });
+// Dokter pemutus keputusan otomatis menjadi anggota tim; menambahkan dokter yang sama tidak diperlukan.
+const team = (store, id, doctor = 'doctor') => (episode(store, id).doctors.includes(doctor) ? null : act(store, 'nurse', 'team', { episode: id, doctor }));
 const care = (store, input = {}) => {
   const id = admission(store, input);
   admit(store, id);
@@ -53,17 +58,18 @@ async function useApi(t, filename = ':memory:') {
   return { signIn, post, state };
 }
 
-test('U-01 · Pendaftaran ulang mempertahankan RM dan mencatat IGD atau langsung', t => {
+test('U-01 · Kunjungan IGD dan Poli memakai RM lama; admisi membawa asal dan nomor pendaftaran', t => {
   const store = useStore(t);
-  const fromIgd = admission(store, { source: 'IGD', origin: 'IGD-146' });
-  const direct = admission(store, { rm: 'RM-017' });
+  const fromIgd = admission(store, { unit: 'IGD' });
+  const fromPoli = admission(store, { rm: 'RM-017', unit: 'Poli', poli: 'Poli Umum' });
   assert.equal(episode(store, fromIgd).rm, 'RM-016');
-  assert.equal(episode(store, fromIgd).origin, 'IGD-146');
   assert.equal(episode(store, fromIgd).source, 'IGD');
-  assert.equal(episode(store, direct).source, 'Langsung');
-  assert.notEqual(episode(store, direct).registration, episode(store, fromIgd).registration);
-  assert.throws(() => admission(store), { status: 409 });
-  assert.throws(() => admission(store, { rm: 'RM-018', source: 'IGD', origin: 'IGD-146' }), { status: 400 });
+  assert.match(episode(store, fromIgd).origin, /^KJ-\d{4}$/);
+  assert.equal(episode(store, fromPoli).source, 'Rawat Jalan');
+  assert.equal(episode(store, fromPoli).visitPoli, 'Poli Umum');
+  assert.notEqual(episode(store, fromPoli).registration, episode(store, fromIgd).registration);
+  assert.equal(store.read().patients.filter(item => item.rm === 'RM-016').length, 1);
+  assert.throws(() => act(store, 'loket', 'registerVisit', { rm: 'RM-016', unit: 'IGD', payer: 'Umum', text: 'Ganda' }), { status: 409 });
   assert.equal(episode(store, 'RI-021').rm, episode(store, 'RI-022').rm);
   assert.notEqual(episode(store, 'RI-021').registration, episode(store, 'RI-022').registration);
 });
@@ -110,7 +116,6 @@ test('U-04 · Mutasi gagal mempertahankan lokasi; kasir menelusuri 25 jam, 6 jam
   assert.ok(sourceCharges(historical).every(item => item.registration === 'REG-RI-021'));
   const id = admission(store, {}, start);
   admit(store, id, 'A-01', start);
-  act(store, 'nurse', 'team', { episode: id, doctor: 'doctor' }, start);
   assert.throws(() => act(store, 'nurse', 'transfer', { episode: id, bed: 'A-02', text: 'Penuh' }, move), { status: 409 });
   assert.equal(episode(store, id).placements[0].end, null);
   act(store, 'nurse', 'transfer', { episode: id, bed: 'B-03', text: 'Mutasi simulasi' }, move);
@@ -143,9 +148,14 @@ test('U-05 · Evaluasi lanjut rawat dan rujukan memisahkan keputusan dari keluar
 test('U-06 · Dua sesi HTTP berebut bed yang sama, satu tetap menunggu', async t => {
   const api = await useApi(t);
   const loket = (await api.signIn('loket')).cookie;
+  const doctor = (await api.signIn('doctor')).cookie;
   const ids = [];
   for (const rm of ['RM-016', 'RM-017']) {
-    const response = await api.post(loket, { action: 'register', rm, source: 'Langsung', room: 'A', payer: 'Umum', text: 'Uji konkurensi' });
+    const visit = await api.post(loket, { action: 'registerVisit', rm, unit: 'IGD', payer: 'Umum', text: 'Uji konkurensi' });
+    assert.equal(visit.status, 200);
+    const visitId = (await visit.json()).visit;
+    assert.equal((await api.post(doctor, { action: 'visitDecision', visit: visitId, outcome: 'Rawat Inap', text: 'Perlu rawat inap' })).status, 200);
+    const response = await api.post(loket, { action: 'admit', visit: visitId, room: 'A' });
     assert.equal(response.status, 200);
     ids.push((await response.json()).episode);
   }
@@ -180,6 +190,8 @@ test('U-07 · Dua kunjungan memiliki hasil sendiri dan dispensing terpisah dari 
   assert.equal(dispensed.status, 'Diserahkan');
   assert.equal(dispensed.administrations.length, 0);
   act(store, 'nurse', 'administer', { episode: second, item: medication, slot: 'Pagi', status: 'Ditunda', text: 'Alasan simulasi' });
+  assert.throws(() => act(store, 'nurse', 'administer', { episode: second, item: medication, slot: 'Pagi', status: 'Diberikan', verified: 'on' }), { status: 409 });
+  act(store, 'nurse', 'allergy', { episode: second, status: 'Tidak ada alergi' });
   act(store, 'nurse', 'administer', { episode: second, item: medication, slot: 'Pagi', status: 'Diberikan', verified: 'on' });
   assert.throws(() => act(store, 'nurse', 'administer', { episode: second, item: medication, slot: 'Pagi', status: 'Diberikan', verified: 'on' }), { status: 409 });
   act(store, 'doctor', 'stopMedication', { episode: second, item: medication, text: 'Penghentian simulasi' });
