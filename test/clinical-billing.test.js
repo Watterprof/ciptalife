@@ -29,7 +29,7 @@ const billOf = (store, id, now) => episodeBill(store.read(), episodeOf(store, id
 const totals = bill => Object.fromEntries(bill.categories.map(row => [row.category, row.total]));
 function admitted({ act }, { rm = 'RM-016', room = 'A', bed = 'A-01', payer = 'Umum' } = {}) {
   const visit = act(0, 'loket', 'registerVisit', { rm, unit: 'IGD', payer, text: 'Skenario sintetis' }).visit;
-  act(0, 'doctor', 'visitDecision', { visit, outcome: 'Rawat Inap', text: 'Perlu rawat inap' });
+  act(0, 'doctor', 'visitDecision', { visit, outcome: 'Rawat Inap', roomRecommendation: 'regular', text: 'Perlu rawat inap' });
   const episode = act(0, 'loket', 'admit', { visit, room, bed }).episode;
   act(0, 'nurse', 'allergy', { episode, status: 'Tidak ada alergi' });
   return episode;
@@ -216,14 +216,32 @@ test('Biaya Poli/IGD dibukukan di kunjungan asal dan tidak terhitung ulang di ra
   const visit = act(0, 'loket', 'registerVisit', { rm: 'RM-016', unit: 'IGD', payer: 'Umum', text: 'Sesak' }).visit;
   act(0.2, 'doctor', 'visitExam', { visit, text: 'Wheezing', diagnosis: 'Asma' });
   act(0.3, 'doctor', 'visitAction', { visit, service: 'T-003', qty: '1', text: 'Nebulisasi' });
+  const prescription = { visit, type: 'medication', item: 'OBT-001', doseQty: '1', route: 'Oral', schedule: 'Jadwal demo', requestedQty: '4' };
+  assert.throws(() => act(0.35, 'doctor', 'visitOrder', { ...prescription, item: 'LAB-001' }), { status: 400 });
+  act(0.35, 'doctor', 'visitOrder', prescription);
+  const visibleVisit = actor => snapshot(store.read(), user(actor), at(0.35)).visits.find(item => item.id === visit);
+  assert.equal(visibleVisit('doctor').phase, 'examining');
+  const item = visibleVisit('pharmacy').orders[0].id;
+  assert.equal(visibleVisit('pharmacy').orders[0].status, 'Menunggu verifikasi');
   act(0.4, 'doctor', 'visitOrder', { visit, item: 'LAB-001' });
-  const order = store.read().visits.find(item => item.id === visit).orders[0].id;
-  act(0.6, 'lab', 'result', { visit, item: order, text: 'Leukosit normal' });
-  act(0.8, 'doctor', 'visitDecision', { visit, outcome: 'Rawat Inap', text: 'Observasi' });
+  const labOrder = visibleVisit('lab').orders[0].id;
+  assert.equal(visibleVisit('lab').orders.length, 1);
+  assert.equal(visibleVisit('pharmacy').orders.length, 1);
+  assert.throws(() => act(0.5, 'pharmacy', 'verifyOrder', { visit, item: labOrder }), { status: 409 });
+  assert.throws(() => act(0.5, 'doctor', 'verifyOrder', { visit, item }), { status: 403 });
+  assert.throws(() => act(0.5, 'pharmacy', 'dispense', { visit, item, qty: '2' }), { status: 409 });
+  act(0.6, 'lab', 'result', { visit, item: labOrder, text: 'Leukosit normal' });
+  act(0.8, 'doctor', 'visitDecision', { visit, outcome: 'Rawat Inap', roomRecommendation: 'regular', text: 'Observasi' });
   const id = act(1, 'loket', 'admit', { visit, room: 'A', bed: 'A-01' }).episode;
+  const stock = store.read().stock['OBT-001'];
+  act(1.1, 'pharmacy', 'verifyOrder', { visit, item });
+  act(1.2, 'pharmacy', 'dispense', { visit, item, qty: '3', clientRequest: 'dispense-visit-1' });
+  act(1.2, 'pharmacy', 'dispense', { visit, item, qty: '3', clientRequest: 'dispense-visit-1' });
+  act(1.3, 'pharmacy', 'returnMedication', { visit, item, qty: '1', text: 'Retur demo' });
+  assert.equal(store.read().stock['OBT-001'], stock - 2);
   assert.deepEqual(billOf(store, id, at(2)).lines.map(row => row.category), ['kamar']);
   const cashier = snapshot(store.read(), user('cashier'), at(2)).episodes.find(item => item.id === id);
-  assert.deepEqual(cashier.visitCharges.lines.map(row => [row.category, row.subtotal]), [['tindakan', 150_000], ['lab', 80_000]]);
+  assert.deepEqual(cashier.visitCharges.lines.map(row => [row.category, row.subtotal]), [['tindakan', 150_000], ['lab', 80_000], ['obat', 50_000]]);
   assert.equal(cashier.bill.total, 450_000);
 });
 
@@ -241,7 +259,7 @@ test('Pemeriksaan Poli/IGD: antrean per unit dan penugasan, hasil lab kembali ke
   assert.equal(phase('doctor2').statusLabel, 'Menunggu hasil');
   const lab = snapshot(store.read(), user('lab')).visits.find(item => item.id === visit);
   assert.equal(lab.orders.length, 1);
-  assert.equal(snapshot(store.read(), user('pharmacy')).visits.length, 0);
+  assert.equal(phase('pharmacy'), undefined);
   act(1, 'lab', 'result', { visit, item: lab.orders[0].id, text: 'Leukosit 13.000' });
   assert.equal(phase('doctor2').phase, 'newResult');
   act(1.2, 'doctor2', 'reviewResult', { visit, item: lab.orders[0].id, text: 'Infeksi bakteri' });
@@ -297,10 +315,32 @@ test('Seed demo: riwayat terhubung, tagihan Rp1.190.000 siap dibuka, BOR periode
   assert.equal(state.visits.find(item => item.rm === byName(demoPatients.manualFlow)).status, 'exam');
   assert.ok(state.visits.some(item => item.status === 'referred'));
   const indicators = snapshot(state, user('manager'), now.toISOString()).indicators;
-  assert.equal(indicators.bor[0].percent, null);
-  assert.match(indicators.bor[0].reason, /6 hari/);
-  assert.ok(indicators.bor[1].percent > 0 && indicators.bor[1].percent <= 100);
+  for (const bor of indicators.bor) assert.ok(bor.percent > 0 && bor.percent <= 100, 'BOR ' + bor.days + ' hari dapat dihitung dari riwayat dua minggu');
+  assert.ok(state.visits.filter(item => item.status === 'done').length >= 30, 'riwayat kunjungan harian beberapa hari');
+  assert.deepEqual([...new Set(Object.values(state.bills).map(bill => bill.status))].sort(), ['final', 'verified']);
+  assert.ok(Object.values(state.bills).some(bill => bill.payments.length && bill.payments.reduce((sum, row) => sum + row.amount, 0) < bill.total), 'ada tagihan dibayar sebagian');
+  const yesterday = new Date(now.getTime() - 24 * HOUR).toISOString().slice(0, 10);
+  assert.ok(state.visits.some(item => item.at.slice(0, 10) === yesterday || new Date(Date.parse(item.at) + 7 * HOUR).toISOString().slice(0, 10) === new Date(now.getTime() + 7 * HOUR - 24 * HOUR).toISOString().slice(0, 10)), 'ada kunjungan kemarin');
   assert.ok(indicators.occupancy.percent > 0);
+  const snapshotFor = id => snapshot(state, user(id), now.toISOString());
+  for (const actor of ['doctor', 'doctor2']) {
+    const phases = new Set(snapshotFor(actor).visits.filter(visit => visit.serves).map(visit => visit.phase));
+    for (const phase of ['exam', 'examining', 'awaitingResult', 'newResult', 'done']) assert.ok(phases.has(phase), actor + ': ' + phase);
+  }
+  const medicationStatuses = new Set(snapshotFor('pharmacy').visits.flatMap(visit => visit.orders.map(order => order.status)));
+  for (const status of ['Menunggu verifikasi', 'Diverifikasi', 'Diserahkan sebagian', 'Diserahkan']) assert.ok(medicationStatuses.has(status), status);
+  for (const actor of ['lab', 'radiology']) {
+    const view = snapshotFor(actor);
+    const orders = [...view.visits, ...view.episodes].flatMap(subject => subject.orders);
+    assert.ok(orders.some(order => !order.result) && orders.some(order => order.result), actor);
+  }
+  for (const actor of ['nurse', 'nurse2']) {
+    assert.ok(snapshotFor(actor).episodes.some(episode => episode.handovers.some(item => item.recipient === actor && !item.accepted)), actor);
+  }
+  assert.ok(snapshotFor('nurse').episodes.some(episode => episode.status === 'waiting' && episode.roomRecommendation === 'isolation'));
+  assert.ok(snapshotFor('nurse').episodes.some(episode => episode.status === 'plan'));
+  assert.ok(snapshotFor('cashier').episodes.some(episode => episode.bill.statusLabel === 'Final' && episode.bill.paymentLabel === 'Belum dibayar'));
+  assert.deepEqual(new Set(snapshotFor('admin').integrations.map(item => item.status)), new Set(['Terkonfirmasi', 'Perlu rekonsiliasi']));
 });
 
 test('Perintah seed demo tidak menggandakan data; reset hanya untuk database demo dan membuat cadangan', async t => {
@@ -331,4 +371,24 @@ test('Perintah seed demo tidak menggandakan data; reset hanya untuk database dem
   const untouched = new DatabaseSync(other);
   assert.equal(JSON.parse(untouched.prepare('SELECT data FROM demo_state').get().data).facility, 'PKM-NYATA');
   untouched.close();
+});
+
+test('Admin membaca semua data klinis dan biaya tetapi tidak dapat menulis sebagai profesi klinis', () => {
+  const now = new Date();
+  const state = demoState(now);
+  const admin = snapshot(state, user('admin'), now.toISOString());
+  const ward = admin.episodes.find(item => item.status === 'care' && item.orders.length);
+  assert.ok(ward.details && ward.notes.length && ward.tasks && ward.orders.length && ward.bill && ward.supplies, 'episode lengkap untuk admin');
+  assert.ok(admin.visits.some(item => item.notes.length), 'catatan pemeriksaan kunjungan terbaca');
+  assert.ok(admin.tariffs.length && admin.items.length && Object.keys(admin.stock).length && admin.stockLedger.length && admin.indicators, 'master tarif, stok, dan indikator terbaca');
+  assert.ok(admin.integrations && admin.audit, 'integrasi dan audit terbaca');
+  const doctor = snapshot(state, user('doctor'), now.toISOString());
+  assert.ok(doctor.episodes.length < admin.episodes.length, 'dokter tetap hanya melihat pasien penugasan');
+  const attempt = (action, extra) => assert.throws(() => execute(structuredClone(state), user('admin'), { action, episode: ward.id, ...extra }, now.toISOString()), { status: 403 });
+  attempt('note', { type: 'visit', text: 'x', diagnosis: 'y' });
+  attempt('administer', { item: ward.orders[0].id, slot: 'x', status: 'Diberikan' });
+  attempt('allergy', { status: 'Tidak ada alergi' });
+  attempt('performTask', { item: 'x', status: 'Selesai', text: 'x' });
+  attempt('billPay', { amount: '1000', method: 'Tunai' });
+  attempt('plan', { outcome: 'Lanjut rawat' });
 });

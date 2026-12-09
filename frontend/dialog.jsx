@@ -1,30 +1,40 @@
 import React, { useLayoutEffect, useRef, useState } from 'react';
 import { getForm } from '../public/forms.js';
 import { dateInput, person } from '../public/ui.js';
+import { roomType, roomTypeLabels } from '../src/room-types.js';
 import { readForm } from './api.js';
 import { Registration, Required, SelectField } from './registration.jsx';
 import { Icon, Template } from './template.jsx';
 
 function AdmissionFields({ state, visit }) {
-  const [room, setRoom] = useState(state.rooms[0]?.id ?? '');
+  const recommendation = visit.decision.roomRecommendation;
+  const recommendedRooms = state.rooms.filter(item => roomType(item) === recommendation);
+  const [room, setRoom] = useState(() => {
+    if (!recommendation) return state.rooms[0]?.id ?? '';
+    const available = recommendedRooms.find(item => state.beds.some(bed => bed.room === item.id && bed.status === 'ready'));
+    return (available ?? recommendedRooms[0])?.id ?? '';
+  });
   const [bed, setBed] = useState('');
   const beds = state.beds.filter(item => item.room === room && item.status === 'ready');
+  const differsFromRecommendation = recommendation && room && !recommendedRooms.some(item => item.id === room);
   const summary = [
     ['Pasien', visit.name + ' · ' + visit.rm],
     ['Kunjungan asal', visit.id + ' · ' + (visit.poli || visit.unit)],
     ['Penjamin', visit.payer],
     ['Dokter pemutus', person(state, visit.decision.author)],
     ['Alasan rawat inap', visit.decision.text],
+    ['Rekomendasi ruang dari dokter', roomTypeLabels[recommendation] ?? 'Belum dicatat'],
   ];
   return <>
     <dl className="summary">{summary.map(([term, detail]) =>
       <div key={term}><dt>{term}</dt><dd>{detail}</dd></div>)}</dl>
     <SelectField label="Ruang tujuan" name="room" required value={room}
       onChange={event => { setRoom(event.target.value); setBed(''); }}
-      options={state.rooms.map(item => [item.id, item.name + ' · ' + item.className])} />
+      options={state.rooms.map(item => [item.id, item.name + ' · ' + item.className])} placeholder="Pilih ruang tujuan" />
+    {differsFromRecommendation && <p className="form-note" role="status">Jenis ruang yang dipilih berbeda dari rekomendasi dokter.</p>}
     <SelectField label="Bed (opsional)" name="bed" value={beds.some(item => item.id === bed) ? bed : ''} onChange={event => setBed(event.target.value)}
-      options={beds.map(item => item.id)} placeholder={beds.length ? 'Belum ditetapkan' : 'Ruang penuh, simpan Menunggu Penempatan'} />
-    <p className="form-note" role="status">{beds.length
+      options={beds.map(item => item.id)} placeholder="Belum ditetapkan" disabled={!room} />
+    <p className="form-note" role="status">{!room ? 'Pilih ruang tujuan untuk melihat ketersediaan bed.' : beds.length
       ? beds.length + ' bed siap di ruang ini. Pilih sekarang atau tetapkan nanti dari admisi yang sama.'
       : 'Tidak ada bed siap di ruang ini. Admisi tetap dapat disimpan dengan status Menunggu Penempatan.'}</p>
     <label><span>Waktu masuk (WIB)<Required /></span><input name="at" type="datetime-local" required defaultValue={dateInput(new Date())} /></label>
@@ -37,6 +47,8 @@ function DecisionFields({ visit }) {
     <p className="form-note">{visit.name} · {visit.rm} · {visit.poli || visit.unit} · Keluhan: {visit.reason}</p>
     <SelectField label="Keputusan dokter" name="outcome" required value={outcome} onChange={event => setOutcome(event.target.value)}
       options={[['Rawat Inap', 'Rawat inap'], ['Selesai pelayanan', 'Lanjut pelayanan rawat jalan / selesai'], ['Rujuk RS', 'Rujuk ke rumah sakit']]} placeholder="Pilih keputusan" />
+    {outcome === 'Rawat Inap' && <SelectField label="Rekomendasi ruang" name="roomRecommendation" required
+      defaultValue={visit.decision?.roomRecommendation ?? ''} options={Object.entries(roomTypeLabels)} placeholder="Pilih jenis ruang" />}
     <label><span>Alasan atau catatan keputusan<Required /></span>
       <textarea name="text" required maxLength={2500} rows={3} defaultValue={visit.decision?.text} />
     </label>
@@ -67,6 +79,7 @@ export function ActionDialog({ state, popup, onClose, onSubmit, busy, error }) {
     ...(action === 'allergy' && { status: '' }),
     ...(action === 'instruction' && { kind: 'umum' }),
     ...(action === 'order' && context.type !== 'medication' && { type: 'lab' }),
+    ...(action === 'visitOrder' && { type: 'exam' }),
   }));
   const dialogRef = useRef(null);
   const errorRef = useRef(null);
@@ -96,6 +109,8 @@ export function ActionDialog({ state, popup, onClose, onSubmit, busy, error }) {
     kindBmhp: values.kind === 'bmhp',
     orderLab: values.type === 'lab',
     orderRadiology: values.type === 'radiology',
+    visitExamOrder: values.type === 'exam',
+    visitMedicationOrder: values.type === 'medication',
   };
 
   const dismiss = () => { if (!busy && !creating) onClose(); };

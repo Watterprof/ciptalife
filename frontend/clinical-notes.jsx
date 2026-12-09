@@ -36,7 +36,7 @@ export function Cppt({ state, episode, filter, onFilter }) {
     .sort((a, b) => byTime(a.root, b.root));
   const legacyObservations = episode.notes.filter(note => note.type === 'observation').length;
   return <Panel title="CPPT" subtitle={'Asesmen, visite, dan catatan perkembangan terintegrasi. ' + rows.length + ' dari ' + all.length + ' catatan.'}
-    action={active ? <ActionButton action="note" label="Tambah catatan" icon="plus" variant="primary" data={{ episode: episode.id }} /> : null}>
+    action={active && ['doctor', 'nurse'].includes(state.user.role) ? <ActionButton action="note" label="Tambah catatan" icon="plus" variant="primary" data={{ episode: episode.id }} /> : null}>
     <div className="filters" role="group" aria-label="Filter CPPT">
       <label><span>Jenis catatan</span><select value={filter.type ?? ''} onChange={event => onFilter('type', event.target.value)}>
         <option value="">Semua jenis</option>{cpptTypes.map(type => <option key={type} value={type}>{noteTypes[type]}</option>)}</select></label>

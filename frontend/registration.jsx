@@ -197,7 +197,7 @@ export function Registration({ state, onRegister, onSaving, busy }) {
         <div className="form-grid" ref={unitRef}>
           <SelectField label="Tujuan kunjungan" name="unit" required placeholder="Pilih tujuan" options={['Poli', 'IGD']}
             value={unit} onChange={event => setUnit(event.target.value)} />
-          <SelectField label="Penjamin" name="payer" required options={['BPJS', 'Umum', 'Penjamin lainnya']} />
+          <SelectField label="Penjamin" name="payer" required options={['BPJS', 'Umum', 'Asuransi']} />
         </div>
         {unit === 'Poli' && <SelectField label="Poli tujuan" name="poli" required placeholder="Pilih poli" options={state.poli ?? []} defaultValue="" />}
         <label><span>Keluhan atau alasan kunjungan<Required /></span><textarea name="text" rows={3} required maxLength={2500} /></label>

@@ -99,23 +99,6 @@ function waitingRows(state) {
   return state.episodes.filter(episode => episode.status === 'waiting').sort((a, b) => Date.parse(a.admittedAt) - Date.parse(b.admittedAt));
 }
 
-function ManagerWork({ state }) {
-  const waiting = waitingRows(state);
-  const cleaning = state.beds.filter(bed => bed.status === 'cleaning');
-  const full = state.rooms.filter(room => !state.beds.some(bed => bed.room === room.id && bed.status === 'ready'));
-  const planned = state.episodes.filter(episode => episode.status === 'plan');
-  const config = state.episodes.filter(episode => episode.bill?.needsConfig.length);
-  return <Panel title="Kapasitas dan hambatan" subtitle="Hal yang menahan alur pasien hari ini.">
-    <ul className="work-list">
-      <li><strong>{waiting.length} pasien menunggu bed</strong><small>{waiting.length ? waiting.map(episode => episode.name + ' (' + elapsed(episode.admittedAt, state.now) + ', tujuan ' + episode.roomName + ')').join(', ') : 'Tidak ada'}</small></li>
-      <li><strong>{cleaning.length} bed menunggu konfirmasi bersih</strong><small>{cleaning.map(bed => bed.id).join(', ') || 'Tidak ada'}</small></li>
-      <li><strong>{full.length} ruang tanpa bed siap</strong><small>{full.map(room => room.name).join(', ') || 'Semua ruang punya bed siap'}</small></li>
-      <li><strong>{planned.length} rencana keluar belum keluar aktual</strong><small>{planned.map(episode => episode.name + ' · ' + episode.plan?.outcome).join(', ') || 'Tidak ada'}</small></li>
-      {state.user.role === 'admin' && <li><strong>{config.length} tagihan dengan item tanpa tarif</strong><small>{config.map(episode => episode.id).join(', ') || 'Semua item bertarif'} · <a href="#tariffs">Master tarif</a></small></li>}
-    </ul>
-  </Panel>;
-}
-
 function NurseWork({ state }) {
   const live = state.episodes.filter(episode => ['care', 'plan'].includes(episode.status));
   const tasks = live.flatMap(episode => episode.tasks.filter(openTask).map(task => ({ episode, task }))).sort((a, b) => Date.parse(a.task.due) - Date.parse(b.task.due));
@@ -187,7 +170,7 @@ function DoctorWork({ state }) {
 function FrontWork({ state }) {
   const ready = state.visits.filter(visit => visit.status === 'inpatient' && !visit.episode);
   const waiting = waitingRows(state);
-  return <Panel title="Admisi" subtitle="Keputusan rawat inap yang belum diadmisi dan pasien yang menunggu bed.">
+  return <Panel title="Tindak lanjut rawat inap" subtitle="Keputusan rawat inap yang belum diadmisi dan pasien yang menunggu bed.">
     <ul className="work-list">
       {ready.map(visit => <li key={visit.id}><a href={'#visit/' + visit.id}>{visit.name} · {visit.id}</a><small>Keputusan rawat inap {when(visit.decision.at, state.now)} · siap diadmisi</small></li>)}
       {waiting.map(episode => <li key={episode.id}><a href={'#episode/' + episode.id}>{episode.name} · {episode.id}</a><small>Menunggu bed {elapsed(episode.admittedAt, state.now)} · tujuan {episode.roomName}</small></li>)}
@@ -212,7 +195,7 @@ export function InpatientDashboard({ state }) {
   const role = state.user.role;
   const stats = counts(state.beds);
   const waiting = waitingRows(state);
-  const work = { admin: [ManagerWork, FrontWork], manager: [ManagerWork], nurse: [NurseWork], doctor: [DoctorWork], loket: [FrontWork], cashier: [CashierWork] }[role] ?? [];
+  const work = { admin: [FrontWork], nurse: [NurseWork], doctor: [DoctorWork], loket: [FrontWork], cashier: [CashierWork] }[role] ?? [];
   return <>
     <Heading title="Dasbor rawat inap" description={'Status pukul ' + clock(state.now) + ', ' + fullDate(state.now) + '. Daftar kerja di bawah menyesuaikan peran ' + state.roles[role] + '.'}>
       {['admin', 'loket'].includes(role) && <ActionButton action="registerVisit" label="Daftarkan pasien" icon="plus" variant="primary" />}

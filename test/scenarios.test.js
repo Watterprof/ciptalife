@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { localServer } from '../server.js';
 import { execute, occupancyReport, snapshot } from '../src/domain.js';
-import { seedInstant, users } from '../src/master.js';
+import { seed, seedInstant, users } from '../src/master.js';
 import { openStore } from '../src/store.js';
 import { chargeLines } from '../src/billing.js';
 
@@ -17,7 +17,7 @@ const act = (store, actor, action, input = {}, at) => store.write(state => execu
 const admission = (store, input = {}, at) => {
   const { rm = 'RM-016', unit = 'IGD', poli, payer = 'Umum', room = 'A', bed } = input;
   const visit = act(store, 'loket', 'registerVisit', { rm, unit, poli, payer, text: 'Skenario sintetis' }, at).visit;
-  act(store, 'doctor', 'visitDecision', { visit, outcome: 'Rawat Inap', text: 'Perlu rawat inap (skenario sintetis)' }, at);
+  act(store, 'doctor', 'visitDecision', { visit, outcome: 'Rawat Inap', roomRecommendation: 'regular', text: 'Perlu rawat inap (skenario sintetis)' }, at);
   return act(store, 'loket', 'admit', { visit, room, bed }, at).episode;
 };
 const admit = (store, id, bed = 'A-01', now) => act(store, 'nurse', 'assign', { episode: id, bed }, now);
@@ -107,7 +107,9 @@ test('U-03 · Asesmen, observasi, dan dua visite tersimpan tanpa biaya monitorin
 });
 
 test('U-04 · Mutasi gagal mempertahankan lokasi; riwayat 25 dan 6 jam, kasir menagih per blok 24 jam', t => {
-  const store = useStore(t);
+  // Data dasar tanpa riwayat seed tambahan: skenario ini memakai bed A-01 pada tanggal November.
+  const store = openStore(':memory:', seed);
+  t.after(() => store.close());
   const start = seedInstant('12', '09');
   const move = seedInstant('13', '10');
   const actionAt = seedInstant('13', '12');
@@ -159,7 +161,7 @@ test('U-06 · Dua sesi HTTP berebut bed yang sama, satu tetap menunggu', async t
     const visit = await api.post(loket, { action: 'registerVisit', rm, unit: 'IGD', payer: 'Umum', text: 'Uji konkurensi' });
     assert.equal(visit.status, 200);
     const visitId = (await visit.json()).visit;
-    assert.equal((await api.post(doctor, { action: 'visitDecision', visit: visitId, outcome: 'Rawat Inap', text: 'Perlu rawat inap' })).status, 200);
+    assert.equal((await api.post(doctor, { action: 'visitDecision', visit: visitId, outcome: 'Rawat Inap', roomRecommendation: 'regular', text: 'Perlu rawat inap' })).status, 200);
     const response = await api.post(loket, { action: 'admit', visit: visitId, room: 'A' });
     assert.equal(response.status, 200);
     ids.push((await response.json()).episode);
@@ -229,8 +231,9 @@ test('U-09 · Kiriman ambigu bisa direkonsiliasi tanpa duplikasi dan rujukan tet
   const store = useStore(t);
   const id = care(store);
   const command = { episode: id, target: 'SATUSEHAT', requestId: 'REF-1', ambiguous: 'on' };
+  const matching = () => store.read().integrations.filter(item => item.episode === id && item.target === command.target && item.requestId === command.requestId);
   act(store, 'admin', 'integrate', command);
-  const item = store.read().integrations[0];
+  const [item] = matching();
   assert.equal(item.status, 'Perlu rekonsiliasi');
   act(store, 'doctor', 'plan', { episode: id, outcome: 'Rujuk RS', destination: 'RS Demo', condition: 'Stabil', text: 'Resume', education: 'Edukasi' });
   act(store, 'nurse', 'exit', { episode: id, text: 'Rujukan diserahterimakan' });
@@ -239,9 +242,10 @@ test('U-09 · Kiriman ambigu bisa direkonsiliasi tanpa duplikasi dan rujukan tet
   act(store, 'admin', 'integrate', command);
   act(store, 'admin', 'reconcile', { item: item.key });
   act(store, 'admin', 'integrate', command);
-  assert.equal(store.read().integrations.length, 1);
-  assert.equal(store.read().integrations[0].externalId, item.externalId);
-  assert.equal(store.read().integrations[0].status, 'Terkonfirmasi');
+  const reconciled = matching();
+  assert.equal(reconciled.length, 1);
+  assert.equal(reconciled[0].externalId, item.externalId);
+  assert.equal(reconciled[0].status, 'Terkonfirmasi');
   for (let attempts = 0; attempts < 2; attempts++) act(store, 'cashier', 'billing', { episode: id });
   assert.equal(Object.keys(store.read().billing[id].items).length, 1);
 });

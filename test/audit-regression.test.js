@@ -16,7 +16,7 @@ const act = (store, actor, action, input = {}, at) => store.write(state => execu
 const episode = (store, id) => store.read().episodes.find(item => item.id === id);
 function admitted(store, at) {
   const visit = act(store, 'loket', 'registerVisit', { rm: 'RM-016', unit: 'IGD', payer: 'Umum', text: 'Skenario sintetis', at }, at).visit;
-  act(store, 'doctor', 'visitDecision', { visit, outcome: 'Rawat Inap', text: 'Perlu rawat inap' }, at);
+  act(store, 'doctor', 'visitDecision', { visit, outcome: 'Rawat Inap', roomRecommendation: 'regular', text: 'Perlu rawat inap' }, at);
   return act(store, 'loket', 'admit', { visit, room: 'A', at }, at).episode;
 }
 function inCare(store, at) {

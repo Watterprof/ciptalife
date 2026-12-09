@@ -104,7 +104,7 @@ main:focus { outline: none; }
 .icon-button { display: inline-grid; flex: none; place-items: center; width: 42px; height: 42px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--ink); }
 .icon-button:hover { background: var(--brand-light); }
 
-.metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 13px; margin-bottom: 17px; }
+.metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(176px, 1fr)); gap: 13px; margin-bottom: 17px; }
 .metric { display: flex; align-items: flex-start; gap: 11px; min-width: 0; min-height: 98px; padding: 14px 13px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); box-shadow: var(--shadow); }
 .metric-icon { display: inline-grid; flex: none; place-items: center; width: 35px; height: 35px; border-radius: 8px; }
 .metric-icon .icon { width: 19px; height: 19px; }
@@ -115,6 +115,8 @@ main:focus { outline: none; }
 .metric p { color: var(--muted); font-size: 12px; font-weight: 650; }
 .metric strong { display: block; font-size: 26px; line-height: 1.15; letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
 .metric small { display: block; margin-top: 3px; font-size: 11px; }
+.metric-link small { color: var(--brand-dark); text-decoration: underline; }
+.metric-link:hover { border-color: var(--control-line); background: var(--bg); }
 .dashboard-columns { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); gap: 15px; align-items: start; }
 .panel { min-width: 0; margin-bottom: 16px; overflow: hidden; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); box-shadow: var(--shadow); }
 .panel-heading { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; padding: 17px 17px 13px; }
@@ -175,6 +177,7 @@ tr:hover td { background: #f7f9fc; }
 .empty .icon { color: var(--brand-dark); }
 .filters { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px; padding: 15px; background: #fafcfe; }
 .filters.top-filters { margin-bottom: 13px; border: 1px solid var(--line); border-radius: 10px; }
+.filters.bed-filters { margin-bottom: 13px; padding: 0; background: transparent; }
 .filters label { min-width: 100px; width: auto; }
 .filters .search-field { flex: 1 1 230px; }
 .result-count { padding: 0 15px 10px; color: var(--muted); font-size: 12px; }

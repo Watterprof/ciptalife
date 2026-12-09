@@ -33,16 +33,19 @@ npm.cmd run reset:demo
 
 Membuat ulang data demo dan menyimpan salinan cadangan `*.backup-<waktu>.sqlite` lebih dulu. Kedua perintah menolak database yang tidak bertanda demo (fasilitas selain `PKM-DEMO`). Pakai `$env:CIPTALIFE_DB` untuk menargetkan berkas lain. Hentikan server sebelum reset agar tampilan tidak memakai sesi lama.
 
-Riwayat demo dibangun lewat perintah aplikasi yang sama dengan UI, dengan jam sintetis sekitar sembilan hari ke belakang. Isinya pasien lama dan baru, kunjungan Poli/IGD, bed siap dan penuh, mutasi kamar, visite, CPPT dan amendemen, observasi, order, dispensing parsial, obat diberikan dan tidak diberikan, retur, koreksi eMAR, BMHP paket, rujukan, pasien pulang, tagihan draf, dan tagihan lunas.
+Data demo mencakup 81 pasien fiktif, 64 kunjungan Poli/IGD, dan 26 episode rawat inap. Riwayat dua minggu dibuat lewat perintah aplikasi yang sama dengan UI dan mencakup antrean, admisi, perpindahan bed, catatan klinis, resep, retur, penunjang, rujukan, dan pembayaran. Pengelola bisa melihat BOR 3 dan 7 hari. Admin bisa membuka contoh integrasi terkonfirmasi dan menunggu rekonsiliasi.
 
 | Pasien sintetis | Untuk dicoba |
 | --- | --- |
-| Rudi Hartono (RI-043) | Tagihan contoh Rp1.190.000: Kelas I tepat 48 jam, 1 tindakan, 2 unit obat, 3 pak kasa, 1 visite. Status Draf, siap diverifikasi dari **Kasir**. |
+| Rudi Hartono | Tagihan contoh Rp1.190.000: Kelas I tepat 48 jam, 1 tindakan, 2 unit obat, 3 pak kasa, 1 visite. Status Draf, siap diverifikasi dari **Kasir**. |
 | Arif Nugroho (KJ terakhir) | Antrean Poli Umum. Teruskan manual: dokter memeriksa, keputusan rawat inap, admisi, bed. |
-| Sari Wulandari (RI-046) | Dirawat 3 hari: pindah Kelas II → III, CPPT dan observasi beberapa hari, dispensing parsial, retur, koreksi eMAR, BMHP paket, dua item tanpa tarif. |
-| Wati Suryani (RI-044) | Pasien lama dengan kunjungan sebelumnya; tagihan Final dan Lunas; biaya lab IGD dibukukan di kunjungan asal. |
-| Yusuf Maulana (RI-045) | Rujukan mendesak dari rawat inap; tagihan masih Draf. |
+| Sari Wulandari | Dirawat 3 hari: pindah Kelas II → III, CPPT dan observasi beberapa hari, dispensing parsial, retur, koreksi eMAR, BMHP paket, dua item tanpa tarif. |
+| Wati Suryani | Pasien lama dengan kunjungan sebelumnya; tagihan Final dan Lunas; biaya lab IGD dibukukan di kunjungan asal. |
+| Yusuf Maulana | Rujukan mendesak dari rawat inap; tagihan masih Draf. |
 | Bayu Aji, Ani Rahmawati, Hasan Basri, Eko Prasetyo | Dasbor Pemeriksaan: rujukan dari IGD, hasil baru belum ditinjau, menunggu hasil, selesai diperiksa. |
+| Mira Puspita, Bagas Setiawan | Stasiun perawat menampilkan pasien menunggu bed isolasi dan pasien dengan rencana pulang yang menunggu keluar aktual. |
+| Nadia Larasati, Rangga Prakoso, Hana Aprilia, Eko Prasetyo | Farmasi menampilkan resep Poli/IGD menunggu verifikasi, sudah diverifikasi, diserahkan sebagian, dan selesai. |
+| Hasan Basri, Dian Maharani | Laboratorium dan Radiologi masing-masing punya order yang masih menunggu hasil. |
 
 ## Akun demo
 
@@ -50,7 +53,7 @@ Ganti akun dari nama di kanan atas. Tidak ada kata sandi; akun hanya untuk demo 
 
 | Akun | Peran | Mulai dari |
 | --- | --- | --- |
-| Ayu Pratiwi | Admin | Dasbor rawat inap, Pengaturan, Master tarif & stok |
+| Ayu Pratiwi | Admin | Dapat **membuka semua menu dan membaca semua data** (klinis, obat, penunjang, tagihan, tarif, stok, audit). Aksi tulis klinis tetap hanya untuk profesi terkait; admin mengelola pendaftaran, bed, tarif, stok, dan pengaturan |
 | Nanda Putri | Loket | Kunjungan Poli/IGD, admisi |
 | dr. Nadia Putri | Dokter (IGD, Poli Umum, Poli KIA) | Ruang kerja dokter → Pemeriksaan Poli/IGD |
 | dr. Aditya Pratama | Dokter (IGD, Poli Umum, Poli Anak, Poli Gigi) | Ruang kerja dokter |

@@ -74,15 +74,16 @@ function serviceLines(state, episode) {
   return lines;
 }
 
-function medicationLines(state, episode) {
+function medicationLines(state, orders) {
   const lines = [];
-  for (const order of episode.orders.filter(item => item.type === 'medication')) {
+  for (const order of orders.filter(item => item.type === 'medication')) {
     const item = findItem(state, order.item);
-    if (order.purpose === 'Resep pulang') {
+    if (['Resep pulang', 'Resep kunjungan'].includes(order.purpose)) {
       const net = (order.dispensings ?? []).reduce((sum, row) => sum + row.qty, 0) - (order.returns ?? []).reduce((sum, row) => sum + row.qty, 0);
       const first = order.dispensings?.[0];
-      if (net > 0) lines.push(line(state, { key: 'RSP:' + order.id, category: 'obat', name: (item?.name ?? order.text) + ' (resep pulang)', code: item?.tariff,
-        qty: net, unit: item?.unit, at: first.at, snapshot: first.charge, source: { type: 'Penyerahan resep pulang', ids: [order.id, ...(order.dispensings ?? []).map(row => row.id)] } }));
+      const purpose = order.purpose.toLowerCase();
+      if (net > 0) lines.push(line(state, { key: 'RSP:' + order.id, category: 'obat', name: (item?.name ?? order.text) + ' (' + purpose + ')', code: item?.tariff,
+        qty: net, unit: item?.unit, at: first.at, snapshot: first.charge, source: { type: 'Penyerahan ' + purpose, ids: [order.id, ...(order.dispensings ?? []).map(row => row.id)] } }));
       continue;
     }
     for (const administration of order.administrations ?? []) {
@@ -126,7 +127,7 @@ function applyCorrections(lines, corrections) {
 }
 
 export function chargeLines(state, episode, now) {
-  return [...roomLines(state, episode, now), ...serviceLines(state, episode), ...medicationLines(state, episode), ...supplyLines(state, episode)]
+  return [...roomLines(state, episode, now), ...serviceLines(state, episode), ...medicationLines(state, episode.orders), ...supplyLines(state, episode)]
     .sort((a, b) => categoryOrder.indexOf(a.category) - categoryOrder.indexOf(b.category) || Date.parse(a.at) - Date.parse(b.at));
 }
 
@@ -143,7 +144,7 @@ export function visitLines(state, visit) {
     lines.push(line(state, { key: 'KJL:' + order.id, category: order.type === 'radiology' ? 'radiologi' : 'lab', name: item?.name ?? order.text, code: item?.tariff,
       qty: 1, unit: item?.unit, at: order.result.at, snapshot: order.charge, source: { type: 'Hasil pemeriksaan kunjungan', ids: [order.id] } }));
   }
-  return lines;
+  return lines.concat(medicationLines(state, visit.orders ?? []));
 }
 
 const sum = (rows, key) => rows.reduce((total, row) => total + (row[key] ?? 0), 0);

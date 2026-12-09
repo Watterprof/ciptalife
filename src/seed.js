@@ -27,6 +27,11 @@ export function addHistory(state, now = new Date()) {
   const visit = (hours, rm, unit, poli, payer, text) => run(hours, 'loket', 'registerVisit', { rm, unit, poli, payer, text }).visit;
   const episode = id => state.episodes.find(item => item.id === id);
   const visitOf = id => state.visits.find(item => item.id === id);
+  const visitPrescription = (hours, doctor, id, requestedQty) => {
+    run(hours, doctor, 'visitOrder', { visit: id, type: 'medication', item: 'OBT-001',
+      doseQty: '1', route: 'Oral', schedule: 'Pagi dan malam (simulasi)', requestedQty: String(requestedQty) });
+    return visitOf(id).orders.at(-1).id;
+  };
   const lastOrder = id => episode(id).orders.at(-1).id;
   const lastTask = id => episode(id).tasks.at(-1);
   const lastAdministration = (id, order) => episode(id).orders.find(item => item.id === order).administrations.at(-1).id;
@@ -38,6 +43,79 @@ export function addHistory(state, now = new Date()) {
     });
   const give = (hours, id, order, slot, qty = 1) => run(hours, 'nurse', 'administer', { episode: id, item: order, slot, status: 'Diberikan', verified: 'on', qty: String(qty) });
 
+  // 0. Dua minggu terakhir: rawat inap lampau dan kunjungan harian. Dijalankan lebih dulu karena memakai bed yang dibebaskan sebelum riwayat berikutnya.
+  const stay = ({ name, gender, birth, from, room, bed, nights, payer = 'Umum', unit = 'IGD', complaint, dx, billing }) => {
+    const rm = patient(from + 4, name, gender, birth);
+    const v = visit(from + 3, rm, unit, unit === 'Poli' ? 'Poli Umum' : '', payer, complaint);
+    run(from + 2.6, 'doctor', 'visitExam', { visit: v, text: complaint + ' Tanda vital stabil, kesadaran penuh.', diagnosis: dx, plan: 'Rawat inap untuk observasi dan terapi.' });
+    run(from + 2.2, 'doctor', 'visitDecision', { visit: v, outcome: 'Rawat Inap', roomRecommendation: 'regular', text: dx + ', perlu observasi dan terapi di rawat inap.' });
+    const id = run(from + 2, 'loket', 'admit', { visit: v, room, bed }).episode;
+    run(from + 1.8, 'nurse', 'allergy', { episode: id, status: 'Tidak ada alergi' });
+    note(from + 1.6, 'nurse', id, 'assessmentNurse', 'Asesmen keperawatan awal: kesadaran penuh, mobilisasi mandiri, risiko jatuh rendah.');
+    prescribe(from + 1.2, id, 'OBT-001', 1, nights * 2, '2 kali sehari');
+    const drug = lastOrder(id);
+    run(from + 1, 'pharmacy', 'verifyOrder', { episode: id, item: drug });
+    run(from + 0.9, 'pharmacy', 'dispense', { episode: id, item: drug, qty: String(nights * 2) });
+    if (nights > 1) {
+      run(from - 3, 'doctor', 'instruction', { episode: id, kind: 'tindakan', item: 'T-001', qty: '1', text: 'Ganti balut dan evaluasi', due: at(from - 5) });
+      run(from - 5, 'nurse', 'performTask', { episode: id, item: episode(id).tasks.at(-1).id, status: 'Selesai', text: 'Tindakan selesai tanpa keluhan.' });
+      run(from - 5.5, 'nurse', 'useSupply', { episode: id, item: 'BMHP-001', qty: '2', text: 'Kasa untuk balutan.' });
+    }
+    for (let day = 0; day < nights; day++) {
+      const base = from - day * 24;
+      note(base - 2, 'doctor', id, 'visit', 'Visite hari ' + (day + 1) + ': keluhan berkurang, terapi dilanjutkan.', { diagnosis: dx });
+      observe(base - 3, id, 'Suhu', ['37.6', '37.1', '36.8'][day % 3]);
+      observe(base - 3.05, id, 'Tekanan darah', '120/80');
+      give(base - 6, id, drug, 'Hari ' + (day + 1) + ' pagi');
+      give(base - 18, id, drug, 'Hari ' + (day + 1) + ' malam');
+    }
+    const out = from - nights * 24;
+    run(out + 4, 'doctor', 'plan', { episode: id, outcome: 'Pulang', text: 'Klinis membaik, ' + dx.toLowerCase() + ' terkendali.', education: 'Obat dihabiskan, kontrol Poli Umum dalam lima hari.' });
+    run(out + 3, 'nurse', 'exit', { episode: id, text: 'Pulang bersama keluarga, edukasi diberikan.' });
+    run(out + 2.5, 'nurse', 'bedStatus', { bed, status: 'ready' });
+    if (billing) run(out + 2, 'cashier', 'billVerify', { episode: id });
+    if (['final', 'paid', 'partial'].includes(billing)) run(out + 1.5, 'cashier', 'billFinalize', { episode: id });
+    const remaining = () => episodeBill(state, episode(id), at(out + 1)).remaining;
+    if (billing === 'paid') run(out + 1, 'cashier', 'billPay', { episode: id, amount: String(remaining()), method: 'Tunai' });
+    if (billing === 'partial') run(out + 1, 'cashier', 'billPay', { episode: id, amount: String(Math.floor(remaining() / 2)), method: 'Transfer bank' });
+    return id;
+  };
+  stay({ name: 'Gunawan Pratama', gender: 'Laki-laki', birth: '1976-02-19', from: 330, room: 'A', bed: 'A-01', nights: 2, complaint: 'Batuk berdahak dan sesak ringan.', dx: 'Bronkitis akut', billing: 'final' });
+  stay({ name: 'Lestari Ningsih', gender: 'Perempuan', birth: '1969-09-03', from: 300, room: 'B', bed: 'B-03', nights: 3, payer: 'BPJS', unit: 'Poli', complaint: 'Nyeri ulu hati dan mual dua hari.', dx: 'Gastritis akut', billing: 'partial' });
+  stay({ name: 'Hendri Gunadi', gender: 'Laki-laki', birth: '1991-12-24', from: 262, room: 'C', bed: 'C-07', nights: 1, complaint: 'Diare dan lemas sejak kemarin.', dx: 'Dehidrasi ringan', billing: 'paid' });
+  stay({ name: 'Mulyani Rahayu', gender: 'Perempuan', birth: '1983-05-30', from: 228, room: 'C', bed: 'C-05', nights: 2, payer: 'BPJS', complaint: 'Nyeri saat berkemih dan demam.', dx: 'Infeksi saluran kemih', billing: 'verify' });
+
+  const given = ['Adi', 'Bima', 'Citra', 'Dian', 'Eka', 'Fitri', 'Galih', 'Hesti', 'Indra'];
+  const family = ['Saputra', 'Wijaya', 'Lestari', 'Hidayat', 'Kusuma', 'Maulana', 'Pertiwi', 'Santoso', 'Rahman', 'Nugroho', 'Anggraini', 'Firmansyah'];
+  const places = [['Poli', 'Poli Umum', 'doctor'], ['IGD', '', 'doctor2'], ['Poli', 'Poli Anak', 'doctor2'], ['Poli', 'Poli Umum', 'doctor2'],
+    ['IGD', '', 'doctor'], ['Poli', 'Poli KIA', 'doctor'], ['Poli', 'Poli Gigi', 'doctor2']];
+  const cases = [['Demam dan batuk tiga hari.', 'ISPA'], ['Nyeri kepala dan pusing.', 'Hipertensi'], ['Nyeri perut dan mual.', 'Dispepsia'], ['Gatal dan ruam kulit.', 'Dermatitis'],
+    ['Nyeri sendi lutut.', 'Artritis'], ['Luka robek ringan.', 'Luka robek'], ['Demam anak dan pilek.', 'Infeksi virus'], ['Kontrol kehamilan trimester dua.', 'Kehamilan normal'], ['Nyeri gigi geraham.', 'Pulpitis']];
+  let index = 0;
+  for (let day = 14; day >= 1; day--) {
+    for (const slot of [34, 31, 28]) {
+      const hours = (day - 1) * 24 + slot;
+      if (hours > 330) continue;
+      const [unit, poli, doctor] = places[index % places.length];
+      const [complaint, dx] = cases[index % cases.length];
+      const name = given[index % given.length] + ' ' + family[(index * 5 + day) % family.length];
+      const rm = patient(hours + 0.5, name, index % 2 ? 'Perempuan' : 'Laki-laki', (1950 + (index * 7) % 55) + '-' + String(1 + index % 12).padStart(2, '0') + '-' + String(1 + (index * 3) % 27).padStart(2, '0'));
+      const v = visit(hours, rm, unit, poli, index % 3 ? 'BPJS' : 'Umum', complaint);
+      run(hours - 0.3, doctor, 'visitExam', { visit: v, text: complaint + ' Pemeriksaan fisik dalam batas yang sesuai keluhan.', diagnosis: dx, plan: 'Terapi simptomatik dan edukasi.' });
+      if (index % 3 === 0) {
+        run(hours - 0.5, doctor, 'visitOrder', { visit: v, item: 'LAB-001' });
+        run(hours - 0.9, 'lab', 'result', { visit: v, item: visitOf(v).orders.at(-1).id, text: 'Hasil dalam rentang yang dapat diterima untuk keluhan.' });
+        run(hours - 1.1, doctor, 'reviewResult', { visit: v, item: visitOf(v).orders.at(-1).id, text: 'Hasil ditinjau, terapi dilanjutkan.' });
+      }
+      if (index % 5 === 4) run(hours - 1.3, doctor, 'visitAction', { visit: v, service: 'T-003', qty: '1', text: 'Tindakan sesuai indikasi.' });
+      if (index % 11 === 10) {
+        run(hours - 1.5, doctor, 'visitDecision', { visit: v, outcome: 'Rujuk RS', text: 'Butuh pemeriksaan spesialis.', destination: 'RSUD Kota Bogor (simulasi)',
+          condition: 'Stabil, sadar penuh.', handover: 'Diantar keluarga membawa surat rujukan.' });
+      } else run(hours - 1.5, doctor, 'visitDecision', { visit: v, outcome: 'Selesai pelayanan', text: dx + ', rawat jalan dengan edukasi dan kontrol bila memburuk.' });
+      index++;
+    }
+  }
+
   // 1. Pasien lama dengan kunjungan Poli sebelumnya, lalu rawat inap dari IGD, pulang, tagihan final dan lunas.
   const wati = patient(220, 'Wati Suryani', 'Perempuan', '1972-06-14', { bpjs: '0001234567890' });
   const watiOld = visit(219.5, wati, 'Poli', 'Poli Umum', 'BPJS', 'Kontrol tekanan darah.');
@@ -48,7 +126,7 @@ export function addHistory(state, now = new Date()) {
   const rudi = patient(147, 'Rudi Hartono', 'Laki-laki', '1979-03-12', { nik: '3201011203790001', phone: '0812-1000-2001' });
   const rudiVisit = visit(146.5, rudi, 'IGD', '', 'Umum', 'Luka robek tungkai kanan dan demam sejak dua hari.');
   run(146, 'doctor', 'visitExam', { visit: rudiVisit, text: 'Luka robek 6 cm tungkai kanan, tanda infeksi lokal, suhu 38,4 °C.', diagnosis: 'Luka terinfeksi tungkai kanan', plan: 'Rawat inap untuk perawatan luka.' });
-  run(145, 'doctor', 'visitDecision', { visit: rudiVisit, outcome: 'Rawat Inap', text: 'Luka terinfeksi dengan demam, perlu perawatan luka dan observasi.' });
+  run(145, 'doctor', 'visitDecision', { visit: rudiVisit, outcome: 'Rawat Inap', roomRecommendation: 'regular', text: 'Luka terinfeksi dengan demam, perlu perawatan luka dan observasi.' });
   const e1 = run(144, 'loket', 'admit', { visit: rudiVisit, room: 'A', bed: 'A-06' }).episode;
   run(143.5, 'nurse', 'allergy', { episode: e1, status: 'Tidak ada alergi' });
   note(143, 'nurse', e1, 'assessmentNurse', 'Asesmen keperawatan awal: nyeri skala 5, mobilisasi dibantu.');
@@ -75,7 +153,7 @@ export function addHistory(state, now = new Date()) {
   const watiLab = visitOf(watiVisit).orders.at(-1).id;
   run(120.8, 'lab', 'result', { visit: watiVisit, item: watiLab, text: 'Leukosit 14.500/µL, Hb 12,8 g/dL.' });
   run(120.5, 'doctor2', 'reviewResult', { visit: watiVisit, item: watiLab, text: 'Leukositosis, sesuai infeksi.' });
-  run(120, 'doctor2', 'visitDecision', { visit: watiVisit, outcome: 'Rawat Inap', text: 'Pneumonia dengan saturasi rendah, perlu oksigen dan antibiotik injeksi.' });
+  run(120, 'doctor2', 'visitDecision', { visit: watiVisit, outcome: 'Rawat Inap', roomRecommendation: 'regular', text: 'Pneumonia dengan saturasi rendah, perlu oksigen dan antibiotik injeksi.' });
   const e4 = run(119.5, 'loket', 'admit', { visit: watiVisit, room: 'C', bed: 'C-06' }).episode;
   run(119, 'nurse', 'allergy', { episode: e4, status: 'Tidak ada alergi' });
   note(118.5, 'nurse', e4, 'assessmentNurse', 'Asesmen awal: sesak, batuk produktif, risiko jatuh rendah.');
@@ -107,7 +185,7 @@ export function addHistory(state, now = new Date()) {
   const yusuf = patient(100, 'Yusuf Maulana', 'Laki-laki', '1965-11-30');
   const yusufVisit = visit(99.5, yusuf, 'IGD', '', 'BPJS', 'Nyeri dada kiri menjalar ke lengan sejak satu jam.');
   run(99.3, 'doctor', 'visitExam', { visit: yusufVisit, text: 'Nyeri dada tipikal, TD 160/95, EKG perlu dievaluasi.', diagnosis: 'Nyeri dada, curiga sindrom koroner akut' });
-  run(99, 'doctor', 'visitDecision', { visit: yusufVisit, outcome: 'Rawat Inap', text: 'Observasi nyeri dada dan stabilisasi sebelum keputusan rujukan.' });
+  run(99, 'doctor', 'visitDecision', { visit: yusufVisit, outcome: 'Rawat Inap', roomRecommendation: 'regular', text: 'Observasi nyeri dada dan stabilisasi sebelum keputusan rujukan.' });
   const e3 = run(98.5, 'loket', 'admit', { visit: yusufVisit, room: 'B', bed: 'B-06' }).episode;
   run(98.2, 'nurse', 'allergy', { episode: e3, status: 'Ada alergi', text: 'Aspirin, sesak napas' });
   note(98, 'doctor', e3, 'visit', 'Visite: nyeri menetap, perlu fasilitas kardiologi.', { diagnosis: 'Nyeri dada, curiga sindrom koroner akut' });
@@ -122,7 +200,7 @@ export function addHistory(state, now = new Date()) {
   const sari = patient(76, 'Sari Wulandari', 'Perempuan', '1988-08-02', { phone: '0813-2000-3003' });
   const sariVisit = visit(75.5, sari, 'Poli', 'Poli Umum', 'BPJS', 'Diare dan muntah sejak kemarin, lemas.');
   run(75, 'doctor', 'visitExam', { visit: sariVisit, text: 'Turgor menurun, mukosa kering, nadi 110.', diagnosis: 'Gastroenteritis dengan dehidrasi sedang' });
-  run(73.8, 'doctor', 'visitDecision', { visit: sariVisit, outcome: 'Rawat Inap', text: 'Dehidrasi sedang, perlu cairan intravena dan observasi.' });
+  run(73.8, 'doctor', 'visitDecision', { visit: sariVisit, outcome: 'Rawat Inap', roomRecommendation: 'regular', text: 'Dehidrasi sedang, perlu cairan intravena dan observasi.' });
   const e2 = run(72, 'loket', 'admit', { visit: sariVisit, room: 'B', bed: 'B-05' }).episode;
   run(71.5, 'nurse', 'allergy', { episode: e2, status: 'Ada alergi', text: 'Amoksisilin, ruam kulit' });
   note(71, 'nurse', e2, 'assessmentNurse', 'Asesmen keperawatan: lemas, risiko jatuh sedang, nyeri perut skala 4.');
@@ -185,7 +263,10 @@ export function addHistory(state, now = new Date()) {
   const eko = patient(5.8, 'Eko Prasetyo', 'Laki-laki', '1983-10-10');
   const ekoVisit = visit(5.5, eko, 'Poli', 'Poli Umum', 'BPJS', 'Batuk pilek tiga hari.');
   run(5.2, 'doctor2', 'visitExam', { visit: ekoVisit, text: 'Faring hiperemis, paru bersih.', diagnosis: 'ISPA ringan' });
+  const ekoRx = visitPrescription(5.1, 'doctor2', ekoVisit, 6);
   run(5, 'doctor2', 'visitDecision', { visit: ekoVisit, outcome: 'Selesai pelayanan', text: 'ISPA ringan, obat simptomatik, kontrol bila memburuk.' });
+  run(4.8, 'pharmacy', 'verifyOrder', { visit: ekoVisit, item: ekoRx });
+  run(4.5, 'pharmacy', 'dispense', { visit: ekoVisit, item: ekoRx, qty: '6', text: 'Obat diserahkan, aturan penggunaan dijelaskan.' });
   const ani = patient(4.8, 'Ani Rahmawati', 'Perempuan', '1990-04-04');
   const aniVisit = visit(4.5, ani, 'IGD', '', 'BPJS', 'Nyeri perut kanan bawah sejak pagi.');
   run(4.2, 'doctor2', 'visitExam', { visit: aniVisit, text: 'Nyeri tekan McBurney, suhu 37,9 °C.', diagnosis: 'Curiga apendisitis akut' });
@@ -195,11 +276,60 @@ export function addHistory(state, now = new Date()) {
   const hasanVisit = visit(3, hasan, 'Poli', 'Poli Umum', 'BPJS', 'Nyeri dan bengkak sendi lutut.');
   run(2.6, 'doctor', 'visitExam', { visit: hasanVisit, text: 'Lutut kanan bengkak, hangat.', diagnosis: 'Artritis lutut kanan' });
   run(2.5, 'doctor', 'visitOrder', { visit: hasanVisit, item: 'LAB-001' });
+
+  // Radiologi punya order yang masih terbuka, sementara hasil Sari sudah tercatat.
+  const dian = patient(2.8, 'Dian Maharani', 'Perempuan', '1989-09-21');
+  const dianVisit = visit(2.6, dian, 'IGD', '', 'Asuransi', 'Batuk menetap dan nyeri dada saat batuk.');
+  run(2.4, 'doctor2', 'visitExam', { visit: dianVisit, text: 'Pemeriksaan awal dan tanda vital tercatat.', diagnosis: 'Batuk persisten' });
+  run(2.3, 'doctor2', 'visitOrder', { visit: dianVisit, item: 'RAD-001' });
+
+  // Loket dan perawat melihat admisi yang sudah dibuat, tetapi bed isolasi masih penuh.
+  const mira = patient(2.4, 'Mira Puspita', 'Perempuan', '1992-06-09');
+  const miraVisit = visit(2.2, mira, 'IGD', '', 'BPJS', 'Demam, batuk, dan sesak sejak kemarin.');
+  run(2, 'doctor', 'visitExam', { visit: miraVisit, text: 'Telaah awal selesai. Perlu observasi rawat inap.', diagnosis: 'Sindrom respirasi akut' });
+  run(1.8, 'doctor', 'visitDecision', { visit: miraVisit, outcome: 'Rawat Inap', roomRecommendation: 'isolation', text: 'Observasi dengan penempatan di ruang isolasi.' });
+  run(1.6, 'loket', 'admit', { visit: miraVisit, room: 'D' });
+
+  // Bangsal masih menunggu keluar aktual dan ada tugas tertunda untuk operan.
+  run(2, 'doctor', 'instruction', { episode: e2, kind: 'umum', text: 'Ulangi pencatatan asupan setelah pasien makan.', due: at(1) });
+  run(1.3, 'nurse2', 'performTask', { episode: e2, item: lastTask(e2).id, status: 'Ditunda', text: 'Pasien masih makan. Akan dilanjutkan setelah makan.' });
+  const bagas = patient(12, 'Bagas Setiawan', 'Laki-laki', '1986-01-13');
+  const bagasVisit = visit(11.5, bagas, 'IGD', '', 'Umum', 'Pusing setelah aktivitas dan asupan berkurang.');
+  run(11, 'doctor2', 'visitExam', { visit: bagasVisit, text: 'Asesmen awal selesai, stabil selama observasi.', diagnosis: 'Dehidrasi' });
+  run(10.8, 'doctor2', 'visitDecision', { visit: bagasVisit, outcome: 'Rawat Inap', roomRecommendation: 'regular', text: 'Perlu observasi singkat.' });
+  const bagasEpisode = run(10.5, 'loket', 'admit', { visit: bagasVisit, room: 'B' }).episode;
+  run(10.4, 'nurse2', 'assign', { episode: bagasEpisode, bed: 'B-05' });
+  note(10.2, 'nurse2', bagasEpisode, 'assessmentNurse', 'Pasien diterima di ruang Mawar. Keluhan berkurang, keluarga mendampingi.');
+  run(2.5, 'doctor2', 'plan', { episode: bagasEpisode, outcome: 'Pulang', text: 'Keluhan membaik selama observasi.', education: 'Edukasi pulang sudah diberikan; keluarga sedang dalam perjalanan.' });
+  run(1.4, 'nurse2', 'handover', { episode: bagasEpisode, shift: 'Malam', recipient: 'nurse', text: 'Rencana pulang sudah dicatat. Pantau sampai pasien dijemput keluarga.' });
+
+  // Kunjungan dengan resep baru, diverifikasi, dan diserahkan sebagian.
+  for (const [name, gender, birth, unit, poli, doctor, hours, stage] of [
+    ['Nadia Larasati', 'Perempuan', '1998-08-12', 'Poli', 'Poli KIA', 'doctor', 1.8, 'new'],
+    ['Rangga Prakoso', 'Laki-laki', '1994-04-17', 'Poli', 'Poli Gigi', 'doctor2', 2.9, 'verified'],
+    ['Hana Aprilia', 'Perempuan', '2003-10-03', 'Poli', 'Poli Umum', 'doctor', 3.7, 'partial'],
+  ]) {
+    const rm = patient(hours + 0.2, name, gender, birth);
+    const v = visit(hours, rm, unit, poli, 'Umum', 'Keluhan ringan dan kontrol lanjutan.');
+    run(hours - 0.2, doctor, 'visitExam', { visit: v, text: 'Pemeriksaan awal selesai, kondisi umum stabil.', diagnosis: 'Keluhan ringan dalam evaluasi' });
+    const rx = visitPrescription(hours - 0.25, doctor, v, 6);
+    if (stage !== 'new') run(hours - 0.5, 'pharmacy', 'verifyOrder', { visit: v, item: rx });
+    if (stage === 'partial') run(hours - 0.7, 'pharmacy', 'dispense', { visit: v, item: rx, qty: '3', text: 'Tiga unit diserahkan, sisanya pada penyerahan berikutnya.' });
+  }
+
+  // Tambahkan antrean baru untuk dokter di unit berbeda.
+  const rafi = patient(0.65, 'Rafi Ananda', 'Laki-laki', '2018-02-19');
+  visit(0.55, rafi, 'Poli', 'Poli Anak', 'BPJS', 'Demam sejak tadi malam.');
+  const maya = patient(0.4, 'Maya Kirana', 'Perempuan', '1984-08-16');
+  visit(0.3, maya, 'IGD', '', 'Asuransi', 'Terkilir setelah terpeleset.');
   const arif = patient(1.2, 'Arif Nugroho', 'Laki-laki', '1995-01-25', { phone: '0815-3000-4004' });
   visit(1, arif, 'Poli', 'Poli Umum', 'Umum', 'Demam tinggi dan nyeri ulu hati dua hari, lemas.');
 
-  // Awal data operasional rawat inap demo (penempatan pertama). BOR periode yang lebih panjang dari ini ditampilkan "Belum tersedia".
-  state.dataStart = at(144);
+  run(1, 'admin', 'integrate', { episode: e4, target: 'SATUSEHAT', requestId: 'DEMO-RI-WATI' });
+  run(0.8, 'admin', 'integrate', { episode: e3, target: 'BPJS', requestId: 'DEMO-RI-YUSUF', ambiguous: 'on' });
+
+  // Awal data operasional rawat inap demo (penempatan pertama). BOR periode yang lebih panjang dari ini (lebih dari 14 hari) ditampilkan "Belum tersedia".
+  state.dataStart = at(340);
   state.historySeeded = true;
   return state;
 }

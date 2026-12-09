@@ -13,7 +13,7 @@ import { DoctorWorkspace, VisitDetail } from './doctor.jsx';
 import { TariffsPage } from './tariffs.jsx';
 import { empty, fullDate, heading, initials } from '../public/ui.js';
 import {
-  bedsView, episodeView, integrationView, masterView, navGroups, patientsView,
+  bedsView, episodeView, integrationView, masterView, navGroups, patientsView, placementQueueView,
   reportResults, reportView, routeName, workView,
 } from '../public/views.js';
 
@@ -64,6 +64,7 @@ function Topbar({ state, page, menu, setMenu, openSession }) {
 }
 
 function Page({ state, page, id, tab, filters, report, onFilter }) {
+  if (page === 'nurse' && id === 'waiting') return <Template html={placementQueueView(state)} />;
   const allowed = routes.get(page);
   if (allowed && !allowed.includes(state.user.role)) {
     return <Template html={heading('Akses sesuai peran', 'Buka menu yang tersedia untuk akun demo Anda.') + empty('Layar ini tersedia untuk profesi lain.')} />;

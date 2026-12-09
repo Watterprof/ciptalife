@@ -99,5 +99,12 @@ export function localServer(filename = process.env.CIPTALIFE_DB ?? './data/cipta
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   const port = Number(process.env.CIPTALIFE_PORT ?? 3000);
-  localServer().listen(port, '127.0.0.1', () => console.log('CiptaLife tersedia di http://127.0.0.1:' + port));
+  const server = localServer();
+  server.on('error', error => {
+    if (error.code !== 'EADDRINUSE') throw error;
+    console.error('Port ' + port + ' sudah dipakai proses lain, kemungkinan server CiptaLife versi lama yang masih berjalan.\n' +
+      'Hentikan proses itu (Get-NetTCPConnection -LocalPort ' + port + ' lalu Stop-Process -Id <PID>) atau pilih port lain dengan $env:CIPTALIFE_PORT.');
+    process.exit(1);
+  });
+  server.listen(port, '127.0.0.1', () => console.log('CiptaLife tersedia di http://127.0.0.1:' + port));
 }

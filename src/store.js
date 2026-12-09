@@ -3,7 +3,7 @@ import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { demoState } from './seed.js';
 
-export function openStore(filename) {
+export function openStore(filename, createState = demoState) {
   if (filename !== ':memory:') mkdirSync(dirname(filename), { recursive: true });
   const database = new DatabaseSync(filename);
   database.exec('PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL');
@@ -15,7 +15,7 @@ export function openStore(filename) {
     ) STRICT;
   `);
   if (!database.prepare('SELECT 1 FROM demo_state WHERE id = 1').get()) {
-    database.prepare('INSERT OR IGNORE INTO demo_state VALUES (1, ?, 0)').run(JSON.stringify(demoState()));
+    database.prepare('INSERT OR IGNORE INTO demo_state VALUES (1, ?, 0)').run(JSON.stringify(createState()));
   }
   const load = database.prepare('SELECT data, revision FROM demo_state WHERE id = 1');
   const save = database.prepare('UPDATE demo_state SET data = ?, revision = revision + 1 WHERE id = 1');

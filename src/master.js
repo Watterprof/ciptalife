@@ -1,7 +1,7 @@
 import { roomTariffs, seedCatalog } from './catalog.js';
 
 export const FACILITY = 'PKM-DEMO';
-export const SEED_VERSION = 'demo-2026-12-v3';
+export const SEED_VERSION = 'demo-2026-12-v5';
 export const roles = {
   loket: 'Loket', nurse: 'Perawat', doctor: 'Dokter', pharmacy: 'Farmasi',
   lab: 'Laboratorium', radiology: 'Radiologi', cashier: 'Kasir', admin: 'Admin', manager: 'Pengelola',
@@ -90,7 +90,7 @@ export function seed(now = new Date()) {
     ...structuredClone(historical), id: 'RI-022', registration: 'REG-RI-022', source: 'Langsung', origin: '', status: 'waiting',
     admittedAt: relative(now, -1), placements: [], actions: [], diagnosis: '', plan: null, exit: null,
   };
-  const decision = { outcome: 'Rawat Inap', text: 'Dehidrasi sedang, perlu observasi dan cairan intravena.', author: 'doctor', at: relative(now, -1.5) };
+  const decision = { outcome: 'Rawat Inap', roomRecommendation: 'regular', text: 'Dehidrasi sedang, perlu observasi dan cairan intravena.', author: 'doctor', at: relative(now, -1.5) };
   const finished = { outcome: 'Selesai pelayanan', text: 'Infeksi saluran napas ringan, rawat jalan.', author: 'doctor2', at: relative(now, -2.5) };
   const visits = [
     { id: 'KJ-0001', rm: 'RM-019', unit: 'IGD', poli: '', payer: 'BPJS', reason: 'Demam tinggi tiga hari dan lemas.', at: relative(now, -0.75),

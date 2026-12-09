@@ -16,7 +16,8 @@ const act = (store, actor, action, input = {}, at) => store.write(state => execu
 const visitOf = (store, id) => store.read().visits.find(item => item.id === id);
 const episodeOf = (store, id) => store.read().episodes.find(item => item.id === id);
 const registerVisit = (store, input = {}) => act(store, 'loket', 'registerVisit', { rm: 'RM-016', unit: 'IGD', payer: 'BPJS', text: 'Sesak napas', ...input }).visit;
-const decide = (store, visit, outcome = 'Rawat Inap', actor = 'doctor') => act(store, actor, 'visitDecision', { visit, outcome, text: 'Alasan klinis sintetis' });
+const decide = (store, visit, outcome = 'Rawat Inap', actor = 'doctor', roomRecommendation = 'regular') =>
+  act(store, actor, 'visitDecision', { visit, outcome, roomRecommendation, text: 'Alasan klinis sintetis' });
 
 test('Pasien lama ditemukan dari nama, RM, atau awal kata; hasil memuat nama, RM, dan tanggal lahir', t => {
   const state = useStore(t).read();
@@ -74,6 +75,8 @@ test('Admisi hanya tersedia setelah dokter mencatat keputusan Rawat Inap (divali
   const id = registerVisit(store);
   assert.throws(() => act(store, 'loket', 'admit', { visit: id, room: 'A' }), { status: 409, message: /keputusan Rawat Inap/ });
   assert.throws(() => decide(store, id, 'Rawat Inap', 'loket'), { status: 403 });
+  assert.throws(() => act(store, 'doctor', 'visitDecision', { visit: id, outcome: 'Rawat Inap', text: 'Alasan' }), { status: 400, message: /rekomendasi ruang/i });
+  assert.throws(() => decide(store, id, 'Rawat Inap', 'doctor', 'invalid'), { status: 400, message: /rekomendasi ruang/i });
   decide(store, id, 'Selesai pelayanan');
   assert.throws(() => act(store, 'loket', 'admit', { visit: id, room: 'A' }), { status: 409 });
   decide(store, id, 'Rawat Inap');
@@ -107,13 +110,14 @@ test('Admisi mengambil data dari kunjungan dan keputusan dokter; bed yang ada la
 test('Bed penuh: admisi tersimpan Menunggu Penempatan, cek ulang, lalu bed ditetapkan pada admisi yang sama', t => {
   const store = useStore(t);
   const id = registerVisit(store);
-  decide(store, id);
+  decide(store, id, 'Rawat Inap', 'doctor', 'isolation');
   const full = act(store, 'loket', 'admit', { visit: id, room: 'D' });
   assert.equal(full.waiting, true);
   assert.match(full.message, /Menunggu Penempatan/);
   const episode = full.episode;
   assert.equal(episodeOf(store, episode).status, 'waiting');
   assert.equal(snapshot(store.read(), user('loket')).episodes.find(item => item.id === episode).statusLabel, 'Menunggu Penempatan');
+  assert.equal(snapshot(store.read(), user('nurse')).episodes.find(item => item.id === episode).roomRecommendation, 'isolation');
   assert.equal(snapshot(store.read(), user('loket')).beds.filter(item => item.room === 'D' && item.status === 'ready').length, 0);
   assert.throws(() => act(store, 'loket', 'assign', { episode, bed: 'D-01' }), { status: 409 });
   assert.equal(episodeOf(store, episode).status, 'waiting');
@@ -123,6 +127,7 @@ test('Bed penuh: admisi tersimpan Menunggu Penempatan, cek ulang, lalu bed ditet
   assert.match(placed.message, /bed terisi/);
   assert.equal(episodeOf(store, episode).status, 'care');
   assert.equal(episodeOf(store, episode).placements[0].bed, 'D-05');
+  assert.equal(snapshot(store.read(), user('nurse')).episodes.find(item => item.id === episode).roomRecommendation, 'isolation');
   assert.equal(store.read().episodes.filter(item => item.visit === id).length, 1);
 });
 

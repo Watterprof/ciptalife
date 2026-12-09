@@ -1,8 +1,9 @@
 import React from 'react';
 import { birthDate, date, elapsed, openTask, person, rupiah, when, wibDay } from '../public/ui.js';
-import { visitTone } from '../public/views.js';
+import { orderList, visitTone } from '../public/views.js';
+import { roomTypeLabels } from '../src/room-types.js';
 import { ActionButton, Badge, DataTable, Details, Empty, Heading, LinkButton, Panel, Patient, Tabs } from './common.jsx';
-import { Icon } from './template.jsx';
+import { Icon, Template } from './template.jsx';
 
 const examPhases = ['exam', 'examining', 'awaitingResult', 'newResult'];
 // Kunjungan yang sudah diputuskan rawat inap tampil setelah antrean pemeriksaan.
@@ -44,8 +45,10 @@ function ExamQueue({ state, filter, onFilter }) {
 
 function WardList({ state }) {
   const today = wibDay(state.now);
+  const doctor = state.user.role === 'doctor';
   const rows = state.episodes.filter(episode => episode.status !== 'closed' && episode.details);
-  return <Panel title="Pasien rawat inap tanggung jawab saya" subtitle={rows.length + ' episode aktif dengan Anda sebagai anggota tim dokter.'}>
+  return <Panel title={doctor ? 'Pasien rawat inap tanggung jawab saya' : 'Semua pasien rawat inap'}
+    subtitle={doctor ? rows.length + ' episode aktif dengan Anda sebagai anggota tim dokter.' : rows.length + ' episode aktif. Tampilan admin hanya baca; visite dicatat dokter penugasan.'}>
     <DataTable label="Pasien rawat inap" className="patient-table" headers={['Pasien / Bed', 'Diagnosis', 'Visite terakhir', 'Hasil baru', 'Instruksi terbuka', 'Aksi']}
       empty="Tidak ada pasien rawat inap dalam tanggung jawab Anda."
       rows={rows.map(episode => {
@@ -60,7 +63,7 @@ function WardList({ state }) {
           fresh.length ? <Badge tone="blue">{fresh.length} belum ditinjau</Badge> : '—',
           open.length ? open.length + ' tugas' + (open.some(task => task.status === 'Ditunda') ? ' (ada ditunda)' : '') : '—',
           <div className="button-row">
-            {episode.status !== 'waiting' && <ActionButton action="note" label="Catat visite" variant="text" data={{ episode: episode.id }} />}
+            {doctor && episode.status !== 'waiting' && <ActionButton action="note" label="Catat visite" variant="text" data={{ episode: episode.id }} />}
             <LinkButton href={'episode/' + episode.id} label="Buka" />
           </div>,
         ] };
@@ -75,9 +78,8 @@ export function DoctorWorkspace({ state, tab, filter, onFilter }) {
   const ward = state.episodes.filter(episode => episode.status !== 'closed' && episode.details).length;
   return <>
     <Heading title="Ruang kerja dokter" description="Pemeriksaan Poli/IGD dan pasien rawat inap dalam satu ruang kerja. Keputusan rawat inap membuka admisi bagi petugas berwenang." />
-    <Tabs label="Ruang kerja dokter" active={active} tabs={[['doctor/exam', 'Pemeriksaan Poli/IGD', queue], ['doctor/ward', 'Rawat Inap', state.user.role === 'doctor' ? ward : undefined]]} />
-    {active === 'doctor/ward' ? (state.user.role === 'doctor' ? <WardList state={state} /> : <Empty>Daftar tanggung jawab tampil untuk akun dokter.</Empty>)
-      : <ExamQueue state={state} filter={filter} onFilter={onFilter} />}
+    <Tabs label="Ruang kerja dokter" active={active} tabs={[['doctor/exam', 'Pemeriksaan Poli/IGD', queue], ['doctor/ward', 'Rawat Inap', ward]]} />
+    {active === 'doctor/ward' ? <WardList state={state} /> : <ExamQueue state={state} filter={filter} onFilter={onFilter} />}
   </>;
 }
 
@@ -109,6 +111,8 @@ export function VisitDetail({ state, id }) {
   if (admission) actions.push(<ActionButton key="admit" action="admit" label="Lanjutkan ke rawat inap" icon="arrow" variant="primary" data={{ visit: visit.id }} />);
   if (visit.episode && state.episodes.some(episode => episode.id === visit.episode)) actions.push(<a key="episode" className="button outline" href={'#episode/' + visit.episode}>Buka episode {visit.episode}<Icon name="chevron" /></a>);
   const total = (visit.charges ?? []).reduce((sum, line) => sum + (line.subtotal ?? 0), 0);
+  const exams = visit.orders.filter(order => order.type !== 'medication');
+  const hasPrescription = visit.orders.some(order => order.type === 'medication');
   return <>
     <a className="back-link" href={state.user.role === 'doctor' ? '#doctor/exam' : '#visits'}><Icon name="back" />Kembali ke antrean</a>
     <div className="patient-header">
@@ -124,6 +128,7 @@ export function VisitDetail({ state, id }) {
       </Panel>
       <Panel title="Keputusan dokter" subtitle={visit.decision ? person(state, visit.decision.author) + ' · ' + date(visit.decision.at) + (visit.revisions > 1 ? ' · ' + visit.revisions + ' versi' : '') : 'Belum ada keputusan'}>
         {visit.decision ? <Details items={[['Keputusan', visit.decision.outcome], ['Alasan', visit.decision.text],
+          ...(visit.decision.outcome === 'Rawat Inap' ? [['Rekomendasi ruang', roomTypeLabels[visit.decision.roomRecommendation] ?? 'Belum dicatat']] : []),
           ...(visit.referral ? [['Tujuan rujukan', visit.referral.destination], ['Kondisi saat dirujuk', visit.referral.condition], ['Serah terima', visit.referral.handover]] : []),
           ...(visit.episode ? [['Episode rawat inap', visit.episode]] : [])]} />
           : <Empty>Dokter mencatat pemeriksaan lalu menetapkan lanjut pelayanan, rujuk, atau rawat inap.</Empty>}
@@ -136,9 +141,12 @@ export function VisitDetail({ state, id }) {
       </article>)}</div> : <Empty>{['doctor', 'nurse'].includes(state.user.role) ? 'Belum ada catatan pemeriksaan.' : 'Catatan pemeriksaan dapat dibaca tenaga kesehatan.'}</Empty>}
     </Panel>
     <Panel title="Pemeriksaan penunjang" subtitle="Hasil kembali ke kunjungan pemesan.">
-      {visit.orders.length ? <div className="record-list">{visit.orders.map(order => <OrderRecord key={order.id} state={state} visit={visit} order={order} doctor={doctor} />)}</div>
+      {exams.length ? <div className="record-list">{exams.map(order => <OrderRecord key={order.id} state={state} visit={visit} order={order} doctor={doctor} />)}</div>
         : <Empty>Belum ada order penunjang.</Empty>}
     </Panel>
+    {hasPrescription && <Panel title="Resep obat" subtitle="Status verifikasi dan penyerahan oleh Farmasi.">
+      <Template html={orderList(state, visit, 'medication', 'visit')} />
+    </Panel>}
     {(visit.actions.length > 0 || (visit.charges ?? []).length > 0) && <Panel title="Tindakan dan biaya kunjungan" subtitle={'Dibukukan pada kunjungan ' + visit.id + ', terpisah dari tagihan rawat inap.' + (visit.charges?.length ? ' Total ' + rupiah(total) + '.' : '')}>
       <DataTable label="Tindakan kunjungan" headers={['Item', 'Jumlah', 'Waktu', 'Petugas / sumber', 'Subtotal']}
         rows={(visit.charges?.length ? visit.charges.map(line => ({ key: line.key, cells: [line.name, line.qty + ' ' + line.unit, date(line.at), line.source.type, rupiah(line.subtotal)] }))

@@ -1,4 +1,5 @@
 import { bedLabels, dateInput, h, icon, noteTypes, options, rupiah } from './ui.js';
+import { roomType, roomTypeLabels } from '../src/room-types.js';
 
 const required = '<span class="req" aria-hidden="true"> *</span>';
 const input = (name, label, config = {}) => '<label><span>' + h(label) + (config.optional ? ' (opsional)' : required) +
@@ -24,6 +25,16 @@ const fields = {
     input('value', 'Nilai pengukuran', { value: note?.value, placeholder: 'Contoh 120/80 untuk tekanan darah' })),
   diagnosis: note => group('diagnosis', input('diagnosis', 'Diagnosis tercatat', { value: note?.diagnosis })),
 };
+
+function prescriptionFields(state, episode) {
+  return select('item', 'Obat dari master', itemsOf(state, ['obat']), '', episode ? '' : 'Pilih obat') +
+    (episode?.allergy ? '<p class="form-note">Status alergi: <strong>' + h(episode.allergy) + '</strong></p>' : '') +
+    '<div class="form-grid">' + input('doseQty', 'Jumlah per pemberian', { type: 'number', value: episode ? 1 : '', min: 1, max: 20 }) +
+    input('route', 'Rute pemberian', { placeholder: 'Oral, intravena, …' }) + '</div>' +
+    input('schedule', 'Frekuensi dan jadwal', { placeholder: 'Contoh: 3 kali sehari setelah makan' }) +
+    '<div class="form-grid">' + input('requestedQty', 'Jumlah diminta ke farmasi', { type: 'number', value: episode ? 6 : '', min: 1, max: 500 }) +
+    (episode ? select('purpose', 'Jenis resep', ['Selama dirawat', 'Resep pulang']) : '') + '</div>';
+}
 
 export function getForm(state, action, context) {
   const episode = state.episodes.find(item => item.id === context.episode);
@@ -56,7 +67,7 @@ export function getForm(state, action, context) {
     returnMedication: ['Catat retur obat', 'Obat yang dikembalikan menambah stok. Pemberian yang sudah tercatat tidak berubah.', 'Simpan retur'],
     correctAdministration: ['Koreksi pemberian obat', 'Catatan asal tetap tersimpan. Biaya obat mengikuti jumlah setelah koreksi.', 'Simpan koreksi'],
     visitExam: ['Catat pemeriksaan', 'Anamnesis, pemeriksaan fisik, dan diagnosis kerja pada kunjungan Poli/IGD.', 'Simpan pemeriksaan'],
-    visitOrder: ['Order penunjang', 'Permintaan masuk daftar kerja laboratorium atau radiologi. Hasil kembali ke kunjungan ini.', 'Kirim order'],
+    visitOrder: ['Order penunjang', 'Pilih pemeriksaan atau order obat untuk kunjungan ini.', 'Kirim order'],
     visitAction: ['Catat tindakan kunjungan', 'Dibukukan pada kunjungan Poli/IGD, terpisah dari tagihan rawat inap.', 'Simpan tindakan'],
     tariffSave: [tariff ? 'Versi baru tarif ' + tariff.code : 'Tambah tarif', tariff ? 'Versi lama tetap dipakai untuk transaksi pada masa berlakunya.' : 'Kode baru masuk master tarif.', 'Simpan tarif'],
     tariffToggle: [tariff?.active ? 'Nonaktifkan tarif' : 'Aktifkan tarif', 'Transaksi baru tidak memakai tarif nonaktif.', 'Simpan status'],
@@ -68,7 +79,7 @@ export function getForm(state, action, context) {
     changeTask: ['Ubah instruksi', 'Perubahan tercatat bersama versi sebelumnya.', 'Simpan perubahan'],
     performTask: ['Catat pekerjaan', 'Isi hasil tindakan atau alasan penundaan.', 'Simpan pekerjaan'],
     order: [context.type === 'medication' ? 'Buat resep' : 'Buat order penunjang', 'Order mengikuti nomor episode pasien.', 'Kirim order'],
-    dispense: ['Catat penyerahan obat', 'Penyerahan masuk ke daftar pemberian di bangsal.', 'Simpan penyerahan'],
+    dispense: ['Catat penyerahan obat', visit ? 'Penyerahan dicatat pada kunjungan Poli/IGD.' : 'Penyerahan masuk ke daftar pemberian di bangsal.', 'Simpan penyerahan'],
     administer: ['Catat pemberian obat', 'Isi jadwal dan status aktual di bangsal.', 'Simpan pemberian'],
     stopMedication: ['Hentikan resep', 'Cantumkan alasan penghentian resep.', 'Hentikan resep'],
     result: ['Catat hasil pemeriksaan', 'Hasil tampil pada episode yang mengirim order.', 'Simpan hasil'],
@@ -93,8 +104,17 @@ export function getForm(state, action, context) {
       break;
     case 'assign':
     case 'transfer': {
-      const beds = state.beds.filter(bed => bed.status === 'ready').sort((a, b) => Number(b.room === episode?.room) - Number(a.room === episode?.room));
-      body = select('bed', 'Bed tujuan', beds.map(bed => [bed.id, bed.id + ' · ' + state.rooms.find(room => room.id === bed.room).name]), '',
+      const recommendation = action === 'assign' ? episode?.roomRecommendation : null;
+      const beds = state.beds.filter(bed => bed.status === 'ready').map(bed => {
+        const room = state.rooms.find(item => item.id === bed.room);
+        return { bed, room, matches: Boolean(recommendation && roomType(room) === recommendation) };
+      }).sort((a, b) => Number(b.matches) - Number(a.matches) ||
+        Number(b.bed.room === episode?.room) - Number(a.bed.room === episode?.room));
+      const choices = beds.map(({ bed, room, matches }) => [
+        bed.id, bed.id + ' · ' + room.name + (recommendation ? (matches ? ' · Sesuai rekomendasi' : ' · Di luar rekomendasi') : ''),
+      ]);
+      body = recommendation ? '<p class="form-note">Rekomendasi ruang dari dokter: <strong>' + h(roomTypeLabels[recommendation]) + '</strong>.</p>' : '';
+      body += select('bed', 'Bed tujuan', choices, '',
         beds.length ? 'Pilih bed tersedia' : 'Tidak ada bed tersedia') + at(state);
       if (action === 'transfer') body += text('text', 'Alasan mutasi');
       break;
@@ -144,19 +164,15 @@ export function getForm(state, action, context) {
       body = select('status', 'Status pekerjaan', ['Selesai', 'Ditunda']) + at(state) + text('text', 'Hasil atau alasan penundaan');
       break;
     case 'order':
-      body = context.type === 'medication' ? hidden('type', 'medication') +
-        select('item', 'Obat dari master', state.items.filter(row => row.kind === 'obat').map(row => [row.id, row.name + ' (' + row.unit + ')'])) +
-        (episode?.allergy ? '<p class="form-note">Status alergi: <strong>' + h(episode.allergy) + '</strong></p>' : '') +
-        '<div class="form-grid">' + input('doseQty', 'Jumlah per pemberian', { type: 'number', value: 1, min: 1, max: 20 }) + input('route', 'Rute pemberian', { placeholder: 'Oral, intravena, …' }) + '</div>' +
-        input('schedule', 'Frekuensi dan jadwal', { placeholder: 'Contoh: 3 kali sehari setelah makan' }) +
-        '<div class="form-grid">' + input('requestedQty', 'Jumlah diminta ke farmasi', { type: 'number', value: 6, min: 1, max: 500 }) +
-        select('purpose', 'Jenis resep', ['Selama dirawat', 'Resep pulang']) + '</div>' :
+      body = context.type === 'medication' ? hidden('type', 'medication') + prescriptionFields(state, episode) :
         select('type', 'Unit tujuan', [['lab', 'Laboratorium'], ...(state.settings.radiology ? [['radiology', 'Radiologi']] : [])]) +
         group('orderLab', select('item', 'Pemeriksaan laboratorium', itemsOf(state, ['lab']))) +
         group('orderRadiology', select('item', 'Pemeriksaan radiologi', itemsOf(state, ['radiologi'])));
       break;
     case 'visitOrder':
-      body = select('item', 'Pemeriksaan', itemsOf(state, state.settings.radiology ? ['lab', 'radiologi'] : ['lab']));
+      body = select('type', 'Jenis order', [['exam', 'Pemeriksaan penunjang'], ['medication', 'Order obat']]) +
+        group('visitExamOrder', select('item', 'Pemeriksaan', itemsOf(state, state.settings.radiology ? ['lab', 'radiologi'] : ['lab']))) +
+        group('visitMedicationOrder', prescriptionFields(state));
       break;
     case 'visitExam':
       body = text('text', 'Anamnesis dan pemeriksaan') + input('diagnosis', 'Diagnosis kerja') + text('plan', 'Rencana', { optional: true }) + at(state, 'Waktu pemeriksaan (WIB)');
