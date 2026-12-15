@@ -108,8 +108,9 @@ function BillDetail({ state, episode }) {
         <div><span>Status tagihan</span><Badge tone={billTone[bill.status]}>{bill.statusLabel}</Badge>
           <small>{bill.finalized ? 'Final ' + date(bill.finalized.at) + ' · ' + person(state, bill.finalized.author) : bill.verified ? 'Diverifikasi ' + person(state, bill.verified.author) : closed ? 'Menunggu verifikasi kasir' : 'Nilai berubah sampai keluar aktual'}</small></div>
         <div><span>Pembayaran</span><Badge tone={payTone[bill.paymentLabel]}>{bill.paymentLabel}</Badge><small>Dibayar {rupiah(bill.paid)}</small></div>
-        <div><span>Pengiriman simulasi</span><Badge tone={episode.billing ? 'green' : 'neutral'}>{episode.billing ? 'Terkirim' : 'Belum dikirim'}</Badge>
-          <small>{episode.billing ? episode.billing.sends + ' kali · terakhir ' + date(episode.billing.at) : 'Tidak memengaruhi status klinis'}</small></div>
+        <div><span>Pengiriman simulasi</span><Badge tone={episode.billing?.queued ? 'green' : episode.billing?.error ? 'amber' : 'neutral'}>{episode.billing?.status ?? 'Belum dikirim'}</Badge>
+          {episode.billing?.error && <small>{episode.billing.error}</small>}
+          {episode.billing?.queued && <small>Terakhir dikirim {date(episode.billing.at)}</small>}</div>
       </div>
       {bill.estimate && <p className="banner warning" role="note"><Icon name="clock" /><span><strong>Estimasi berjalan.</strong> Pasien masih dirawat; biaya kamar dihitung sampai saat ini dan akan bertambah per blok 24 jam sampai keluar aktual.</span></p>}
       {bill.needsConfig.length > 0 && <div className="banner warning" role="alert"><Icon name="alert" /><span>
@@ -149,17 +150,18 @@ export function BillingPage({ state, id, filter, onFilter }) {
   const episode = state.episodes.find(item => item.id === id && item.bill);
   if (episode) return <BillDetail state={state} episode={episode} />;
   const query = (filter.query ?? '').trim().toLowerCase();
-  const all = state.episodes.filter(item => item.bill && item.status !== 'waiting');
+  const scope = filter.scope ?? 'queue';
+  const all = state.episodes.filter(item => item.bill && item.status === 'closed' && (scope === 'all_closed' || item.bill.inQueue));
   const rows = all.filter(item => (!filter.status || item.bill.status === filter.status) &&
-    (!query || [item.name, item.rm, item.id, item.registration].some(value => value?.toLowerCase().includes(query))))
+    (!query || [item.name, item.rm, item.id, item.registration, item.bill.billNumber, item.bill.queueNumber].some(value => value?.toLowerCase().includes(query))))
     .sort((a, b) => Number(b.status === 'closed') - Number(a.status === 'closed') || Date.parse(b.exit?.at ?? b.admittedAt) - Date.parse(a.exit?.at ?? a.admittedAt));
   const count = status => all.filter(item => item.bill.status === status).length;
   const unpaid = all.filter(item => item.bill.status === 'final' && item.bill.remaining > 0).length;
   return <>
-    <Heading title="Kasir rawat inap" description="Tagihan per episode dari sumber layanan yang tercatat: kamar, jasa dokter, tindakan, penunjang, obat yang diberikan, dan BMHP." />
+    <Heading title="Kasir rawat inap" description="Antrean tagihan rawat inap yang telah diproses pulang dan diteruskan ke kasir." />
     <section className="followups" aria-label="Ringkasan tagihan">
-      {[['draft', 'Draf menunggu verifikasi', count('draft'), 'Pasien sudah keluar'], ['verified', 'Terverifikasi', count('verified'), 'Siap difinalisasi'],
-        ['final', 'Final belum lunas', unpaid, 'Menunggu pembayaran'], ['estimate', 'Estimasi berjalan', count('estimate'), 'Pasien masih dirawat']].map(([status, label, value, hint]) =>
+      {[['draft', 'Draf menunggu verifikasi', count('draft'), 'Siap diverifikasi kasir'], ['verified', 'Terverifikasi', count('verified'), 'Siap difinalisasi'],
+        ['final', 'Final belum lunas', unpaid, 'Menunggu pembayaran']].map(([status, label, value, hint]) =>
         <button key={status} type="button" className={'followup' + (filter.status === status ? ' selected' : '')} aria-pressed={filter.status === status}
           onClick={() => onFilter('status', filter.status === status ? '' : status)}>
           <span className="followup-label"><Icon name="bill" />{label}</span><strong>{value}</strong><small>{hint}</small>
@@ -168,16 +170,18 @@ export function BillingPage({ state, id, filter, onFilter }) {
     <section className="panel">
       <div className="filters">
         <label className="search-field"><span>Cari pasien</span><span className="input-icon"><Icon name="search" />
-          <input type="search" value={filter.query ?? ''} onChange={event => onFilter('query', event.target.value)} placeholder="Nama, RM, episode, atau pendaftaran" /></span></label>
+          <input type="search" value={filter.query ?? ''} onChange={event => onFilter('query', event.target.value)} placeholder="Nama, RM, episode, atau nomor tagihan" /></span></label>
+        <label><span>Cakupan antrean</span><select value={scope} onChange={event => onFilter('scope', event.target.value)}>
+          <option value="queue">Antrean Kasir (terkirim)</option><option value="all_closed">Semua episode pulang</option></select></label>
         <label><span>Status tagihan</span><select value={filter.status ?? ''} onChange={event => onFilter('status', event.target.value)}>
-          {filters.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
+          {filters.filter(([v]) => v !== 'estimate').map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
       </div>
-      <p className="result-count" role="status">{rows.length} episode</p>
-      <DataTable label="Daftar tagihan episode" className="patient-table" headers={['Pasien / RM', 'Episode / Pendaftaran', 'Status klinis', 'Tagihan', 'Pembayaran', 'Total', 'Aksi']}
-        empty="Tidak ada episode yang cocok dengan pilihan ini."
+      <p className="result-count" role="status">{rows.length} tagihan dalam daftar</p>
+      <DataTable label="Daftar tagihan episode" className="patient-table" headers={['Pasien / RM', 'Tagihan / Antrean', 'Status klinis', 'Tagihan', 'Pembayaran', 'Total', 'Aksi']}
+        empty="Tidak ada tagihan yang cocok dalam antrean kasir."
         rows={rows.map(item => ({ key: item.id, cells: [
           <Patient name={item.name} rm={item.rm} href={'billing/' + item.id} />,
-          <><strong>{item.id}</strong><small>{item.registration} · {item.payer}</small></>,
+          <><strong>{item.bill.billNumber}</strong><small>{[item.id, item.bill.queueNumber ?? 'Belum masuk antrean', item.payer].filter(Boolean).join(' · ')}</small></>,
           <><Badge tone={clinicalTone[item.status]}>{item.statusLabel}</Badge><small>{item.exit ? 'Keluar ' + date(item.exit.at) : 'Masuk ' + date(item.admittedAt)}</small></>,
           <><Badge tone={billTone[item.bill.status]}>{item.bill.statusLabel}</Badge>{item.bill.needsConfig.length > 0 && <small className="warn-text">{item.bill.needsConfig.length} item perlu tarif</small>}</>,
           <Badge tone={payTone[item.bill.paymentLabel]}>{item.bill.paymentLabel}</Badge>,

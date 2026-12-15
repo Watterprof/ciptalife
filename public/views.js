@@ -6,16 +6,22 @@ import {
 import { roomTypeLabels } from '../src/room-types.js';
 
 export const navGroups = [
-  ['Dasbor', [['dashboard', 'Dasbor rawat inap', 'grid'], ['exam-dashboard', 'Dasbor pemeriksaan', 'chart', ['admin', 'loket', 'doctor', 'nurse', 'manager']]]],
-  ['Pelayanan', [['visits', 'Kunjungan Poli/IGD', 'list', ['admin', 'loket', 'doctor', 'nurse']], ['patients', 'Daftar pasien', 'users'], ['beds', 'Manajemen bed', 'bed'],
-    ['nurse', 'Stasiun perawat', 'heart', ['admin', 'nurse']], ['doctor', 'Ruang kerja dokter', 'list', ['admin', 'doctor']],
-    ['pharmacy', 'Farmasi', 'pill', ['admin', 'pharmacy']], ['support', 'Penunjang', 'flask', ['admin', 'lab', 'radiology']]]],
-  ['Administrasi', [['history', 'Riwayat pasien', 'history'], ['billing', 'Kasir', 'bill', ['admin', 'cashier']],
-    ['tariffs', 'Master tarif & stok', 'bill', ['admin', 'cashier', 'manager', 'pharmacy']],
-    ['report', 'Laporan BOR', 'chart', ['admin', 'manager']], ['integration', 'Integrasi', 'swap', ['admin']], ['master', 'Pengaturan', 'settings', ['admin']]]],
+  ['Rawat Inap', [
+    ['monitoring', 'Pemantauan', 'heart', ['admin', 'nurse', 'doctor', 'loket', 'manager']],
+    ['dashboard', 'Dashboard', 'grid', ['admin', 'nurse', 'doctor', 'loket', 'cashier', 'manager']],
+    ['rooms', 'Parameter Ruangan', 'settings', ['admin', 'manager', 'nurse']],
+  ]],
+  ['Modul Bersama', [
+    ['visits', 'Pendaftaran', 'list', ['admin', 'loket', 'doctor', 'nurse']],
+    ['billing', 'Kasir', 'bill', ['admin', 'cashier']],
+  ]],
+  ['Layanan Unit', [
+    ['pharmacy', 'Farmasi', 'pill', ['pharmacy']],
+    ['support', 'Penunjang', 'flask', ['lab', 'radiology']],
+  ]],
 ];
-const extraRoutes = { visit: 'Detail kunjungan', episode: 'Ruang kerja pasien' };
-export const routeName = route => navGroups.flatMap(group => group[1]).find(entry => entry[0] === route)?.[1] ?? extraRoutes[route] ?? 'Ruang kerja pasien';
+const extraRoutes = { visit: 'Detail Pendaftaran', episode: 'Detail Rawat Inap', tariffs: 'Master Tarif & Stok', pharmacy: 'Farmasi', support: 'Penunjang' };
+export const routeName = route => navGroups.flatMap(group => group[1]).find(entry => entry[0] === route)?.[1] ?? extraRoutes[route] ?? 'Rawat Inap';
 const role = state => state.user.role;
 const clinicians = state => ['nurse', 'doctor'].includes(role(state));
 const canRegister = state => ['admin', 'loket'].includes(role(state));
@@ -200,7 +206,7 @@ function actionsPanel(state, episode) {
     episode.actions.map(item => [
       '<strong>' + h(itemName(state, item.service)) + '</strong><small>' + h(item.text) + '</small>',
       h(item.qty), h(date(item.at)), h(person(state, item.author)), h(item.id) + (item.task ? '<small>Dari instruksi ' + h(item.task) + '</small>' : ''),
-    ]), 'Daftar tindakan'), active && state.user.role === 'nurse' ? button('Catat tindakan', 'action', 'plus', 'outline', { episode: episode.id }) : '');
+    ]), 'Daftar tindakan'), active && clinicians(state) ? button('Catat tindakan', 'action', 'plus', 'primary', { episode: episode.id }) : '');
 }
 
 function suppliesPanel(state, episode) {
@@ -379,9 +385,9 @@ function waitingBanner(state, episode) {
     ' Pasien tetap dipantau sesuai SOP selama menunggu. Pilih Cek ulang bed untuk memperbarui ketersediaan.</span></p>';
 }
 
-export function episodeView(state, id, tab) {
+export function episodeView(state, id, tab, bodyOnly = false) {
   const episode = state.episodes.find(item => item.id === id);
-  if (!episode) return heading('Episode tidak tersedia', 'Pilih episode yang berada dalam cakupan akun Anda.', link('Daftar pasien', 'patients', 'arrow')) + empty('Tidak ada episode untuk ditampilkan.');
+  if (!episode) return heading('Episode tidak tersedia', 'Pilih episode yang berada dalam cakupan akun Anda.', link('Pemantauan Rawat Inap', 'monitoring', 'arrow')) + empty('Tidak ada episode untuk ditampilkan.');
   const attrs = { episode: id };
   const active = ['care', 'plan'].includes(episode.status);
   const actions = [];
@@ -406,14 +412,15 @@ export function episodeView(state, id, tab) {
     case 'observations': contents = '<div id="episode-react"></div>'; break;
     case 'care': contents = tasksPanel(state, episode) + actionsPanel(state, episode) + suppliesPanel(state, episode) + handoversPanel(state, episode); break;
     case 'medication': contents = panel('Resep dan pemberian obat', 'Penyerahan farmasi dan pemberian aktual tercatat terpisah.',
-      orderList(state, episode, 'medication'), role(state) === 'doctor' && active ? button('Buat resep', 'order', 'plus', 'outline', { ...attrs, type: 'medication' }) : ''); break;
+      orderList(state, episode, 'medication'), role(state) === 'doctor' && active ? button('Buat resep', 'order', 'plus', 'primary', { ...attrs, type: 'medication' }) : ''); break;
     case 'lab': contents = panel('Pemeriksaan penunjang', 'Permintaan, hasil, dan tindak lanjut pada episode yang sama.',
-      orderList(state, episode, 'support'), role(state) === 'doctor' && active ? button('Buat order', 'order', 'plus', 'outline', { ...attrs, type: 'support' }) : ''); break;
+      orderList(state, episode, 'support'), role(state) === 'doctor' && active ? button('Buat order', 'order', 'plus', 'primary', { ...attrs, type: 'support' }) : ''); break;
     case 'discharge': contents = dischargePanel(state, episode); break;
     default: contents = detailsPanel(state, episode) + (episode.details ? clinicalOverview(state, episode) + placementPanel(state, episode) +
       (episode.plan ? dischargePanel(state, episode) : '') : '');
   }
-  return '<a class="back-link" href="#' + (episode.status === 'closed' ? 'history' : 'patients') + '">' + icon('back') + 'Kembali ke daftar</a>' +
+  if (bodyOnly) return contents;
+  return '<a class="back-link" href="#monitoring">' + icon('back') + 'Kembali ke pemantauan</a>' +
     '<div class="patient-header"><div class="patient-identity"><span class="avatar large">' + h(initials(episode.name)) + '</span><div><div class="identity-title"><h1>' +
     h(episode.name) + '</h1>' + status(episode) + '</div><p>' + h([episode.rm, episode.id, episode.gender, episode.bed ?? (episode.lastBed && episode.lastBed + ' (terakhir)')].filter(Boolean).join(' · ')) +
     '</p></div></div><div class="button-row">' + actions.join('') + '</div></div>' + waitingBanner(state, episode) +
@@ -427,7 +434,7 @@ function switchPanel(account, noun) {
     '<div class="record-list"><div class="button-row">' + button('Ganti akun demo', 'session', 'users', 'primary', { user: account }) + '</div></div>');
 }
 
-export function workView(state, lane) {
+export function workView(state, lane, episodeId) {
   const map = {
     nurse: ['Stasiun perawat', 'Kelola antrean penempatan, tugas, dan operan shift.', 'nurse', 'perawat'],
     doctor: ['Ruang kerja dokter', 'Tinjau pasien penugasan, hasil baru, dan evaluasi.', 'doctor', 'dokter'],
@@ -438,6 +445,14 @@ export function workView(state, lane) {
   // Admin dapat membuka semua ruang kerja untuk membaca; aksi tulis tetap tersedia hanya untuk profesi terkait.
   const allowed = lane === 'support' ? ['admin', 'lab', 'radiology'] : [account, 'admin'];
   if (!allowed.includes(role(state))) return heading(title, desc) + switchPanel(account, noun);
+  if (episodeId && ['pharmacy', 'support'].includes(lane)) {
+    const episode = state.episodes.find(item => item.id === episodeId);
+    return heading(title, desc, link('Kembali ke daftar', lane, 'back', 'outline')) +
+      (episode ? panel(episode.name, episode.rm + ' · ' + episode.id,
+        orderList(state, episode, lane === 'pharmacy' ? 'medication' : 'support'),
+        link('Buka episode', 'episode/' + episode.id, 'arrow', 'text'))
+        : empty('Episode tidak ditemukan dalam cakupan akses akun Anda.'));
+  }
   if (lane === 'pharmacy') {
     const hasOpenPrescription = subject => subject.orders.some(order =>
       order.type === 'medication' && !order.stop && !['Diserahkan', 'Diretur'].includes(order.status));
@@ -537,8 +552,9 @@ export const visitTone = { exam: 'amber', examining: 'blue', awaitingResult: 'am
 function visitActions(state, visit) {
   const actions = [];
   actions.push(link('Buka', 'visit/' + visit.id, 'chevron', 'text'));
-  if (canRegister(state) && !visit.episode && visit.status === 'inpatient' && visit.decision?.outcome === 'Rawat Inap') {
-    actions.push(button('Lanjutkan ke rawat inap', 'admit', 'arrow', 'primary', { visit: visit.id }));
+  if (canRegister(state) && !visit.episode && visit.status !== 'referred') {
+    const variant = visit.status === 'inpatient' && visit.decision?.outcome === 'Rawat Inap' ? 'primary' : 'outline';
+    actions.push(button('Daftarkan Rawat Inap', 'admit', 'arrow', variant, { visit: visit.id, rm: visit.rm }));
   }
   if (visit.episode && state.episodes.some(episode => episode.id === visit.episode)) actions.push(link('Buka episode ' + visit.episode, 'episode/' + visit.episode, 'arrow', 'text'));
   return '<div class="button-row">' + actions.join('') + '</div>';

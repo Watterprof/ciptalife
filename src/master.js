@@ -34,10 +34,10 @@ const relative = (now, hours) => new Date(now.getTime() + hours * 3_600_000).toI
 
 export function seed(now = new Date()) {
   const rooms = [
-    { id: 'A', name: 'Ruang Melati', block: 'A', floor: '1', className: 'Kelas I' },
-    { id: 'B', name: 'Ruang Mawar', block: 'B', floor: '1', className: 'Kelas II' },
-    { id: 'C', name: 'Ruang Anggrek', block: 'C', floor: '2', className: 'Kelas III' },
-    { id: 'D', name: 'Ruang Isolasi', block: 'D', floor: '2', className: 'Isolasi' },
+    { id: 'A', name: 'Ruang Melati', group: 'Bangsal Rawat Dewasa', block: 'A', floor: '1', className: 'Kelas I', picDoctor: 'doctor', picNurse: 'nurse', supportTeam: ['pharmacy', 'lab'], active: true },
+    { id: 'B', name: 'Ruang Mawar', group: 'Bangsal Rawat Dewasa', block: 'B', floor: '1', className: 'Kelas II', picDoctor: 'doctor2', picNurse: 'nurse2', supportTeam: ['pharmacy', 'lab'], active: true },
+    { id: 'C', name: 'Ruang Anggrek', group: 'Bangsal Umum', block: 'C', floor: '2', className: 'Kelas III', picDoctor: 'doctor', picNurse: 'nurse', supportTeam: ['pharmacy'], active: true },
+    { id: 'D', name: 'Ruang Isolasi', group: '', block: 'D', floor: '2', className: 'Isolasi', picDoctor: null, picNurse: null, supportTeam: [], active: true },
   ];
   const beds = rooms.flatMap((room, index) =>
     Array.from({ length: [6, 6, 8, 4][index] }, (_, number) => ({

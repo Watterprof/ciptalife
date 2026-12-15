@@ -66,15 +66,17 @@ Ganti akun dari nama di kanan atas. Tidak ada kata sandi; akun hanya untuk demo 
 ## Coba alur menurut peran
 
 1. **Loket** — **Kunjungan Poli/IGD → Daftarkan pasien**. Pilih pasien lama (ketik nama, misalnya “lina”) atau pasien baru (biodata, RM dibuat setelah cek data ganda). Pilih Poli atau IGD.
-2. **Dokter** — **Ruang kerja dokter → Pemeriksaan Poli/IGD** menampilkan antrean unit penugasan. Buka kunjungan, **Catat pemeriksaan**, **Order penunjang** atau **Catat tindakan**, lalu **Tetapkan keputusan**: lanjut pelayanan, rujuk (tujuan, kondisi, serah terima), atau rawat inap. Tab **Rawat Inap** berisi pasien tanggung jawab, visite terakhir, dan hasil baru.
-3. **Loket (admisi)** — pada kunjungan berkeputusan rawat inap pilih **Lanjutkan ke rawat inap**. Bila ruang penuh, episode tersimpan **Menunggu Penempatan**; **Cek ulang bed** lalu **Tetapkan bed** pada episode yang sama.
+2. **Dokter** membuka **Pendaftaran** untuk mencatat pemeriksaan dan keputusan dari detail kunjungan. **Pemantauan** menampilkan pasien rawat inap dalam penugasannya.
+3. **Loket** mencari pasien terdaftar di **Pendaftaran**, memilih **Daftarkan Rawat Inap**, mengonfirmasi indikasi masuk, dan memilih ruang serta bed siap. Setelah admisi tersimpan, detail episode terbuka. Episode lama yang sudah menunggu tetap dapat ditempatkan dari **Pemantauan**.
 4. **Dokter di episode** — **Obat & eMAR → Buat resep** memilih obat dari master; **Tugas, Tindakan & BMHP → Buat instruksi** memilih tindakan atau BMHP dari master; **Penunjang → Buat order**.
 5. **Farmasi** — **Verifikasi resep**, **Serahkan obat** (boleh sebagian; stok berkurang sekali), **Catat retur**. **Catat penerimaan stok** menambah saldo.
 6. **Perawat** — **Catat alergi**, **Catat pemberian** di eMAR dengan jumlah aktual (atau Ditunda/Ditolak/Tidak diberikan beserta alasan), **Koreksi** pemberian, **Catat pekerjaan** untuk instruksi, **Catat pemakaian BMHP**. Tab **CPPT** dan **Observasi** punya filter jenis, profesi, tanggal, dan grafik seri terpilih.
 7. **Kasir** — **Kasir → Rudi Hartono** menampilkan rincian per kategori, harga satuan, subtotal, dan total Rp1.190.000. **Verifikasi**, **Finalisasi**, **Catat pembayaran**, **Cetak rincian** atau **Cetak bukti**. Koreksi baris menyimpan alasan.
-8. **Admin** — **Master tarif & stok** untuk tarif berversi; **Pengaturan** untuk ruang dan bed; **Laporan BOR** untuk periode bebas.
+8. **Perawat atau dokter** memilih **Proses Pulang** dari Detail Rawat Inap, lalu **Kirim Tagihan ke Kasir**. Episode ditutup dan bed masuk pembersihan. Perawat dapat mengembalikan bed ke daftar siap dari **Parameter Ruangan** setelah pembersihan selesai.
+9. **Admin** mengelola konfigurasi ruangan, bed, penanggung jawab, tim, dan referensi tarif dari **Parameter Ruangan**. Pengelola meninjau kondisi layanan dan laporan periode melalui tab **Operasional** dan **Bulanan** di Dashboard.
 
 Aturan tagihan, farmasi, dan status terpisah dijelaskan di [docs/tagihan-dan-alur-klinis.md](docs/tagihan-dan-alur-klinis.md).
+Lihat [audit Rawat Inap dan Biaya](docs/audit-rawat-inap-dan-biaya.md) untuk inventaris implementasi, definisi laporan bulanan, dan konfigurasi.
 
 ## Verifikasi
 

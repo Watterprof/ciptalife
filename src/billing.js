@@ -34,10 +34,11 @@ export function roomLines(state, episode, now) {
     const time = start + index * DAY;
     const place = placementAt(episode, time);
     const room = state.rooms.find(item => item.id === state.beds.find(bed => bed.id === place.bed)?.room);
-    const code = roomTariffCode(state, room?.id);
-    const snapshot = priceSnapshot(state, code, new Date(time).toISOString());
+    const at = new Date(time).toISOString();
+    const code = roomTariffCode(state, room?.id, at);
+    const snapshot = priceSnapshot(state, code, at);
     const previous = groups.at(-1);
-    if (previous && previous.room === room?.id && previous.snapshot.tariff === snapshot.tariff) {
+    if (previous && previous.room === room?.id && previous.code === code && previous.snapshot.tariff === snapshot.tariff) {
       previous.count++;
       previous.placements.add(place.id);
       previous.beds.add(place.bed);
@@ -167,12 +168,17 @@ export function episodeBill(state, episode, now) {
   const paid = sum(record?.payments ?? [], 'amount');
   const due = total - (coverage.amount ?? 0);
   const closed = episode.status === 'closed';
+  const billingEntry = state.billing?.[episode.id];
   return {
     episode: episode.id, registration: episode.registration, lines, categories, total, coverage, due, paid, remaining: Math.max(0, due - paid),
     needsConfig: lines.filter(row => row.needsConfig), estimate: !closed,
     status: !closed ? 'estimate' : record?.status ?? 'draft',
     statusLabel: !closed ? 'Estimasi berjalan' : { draft: 'Draf', verified: 'Terverifikasi', final: 'Final' }[record?.status ?? 'draft'],
     paymentLabel: paid === 0 ? 'Belum dibayar' : paid < due ? 'Dibayar sebagian' : 'Lunas',
+    billNumber: record?.billNumber ?? billingEntry?.billNumber ?? ('TAG-' + episode.id),
+    queueNumber: billingEntry?.queueNumber ?? null,
+    inQueue: billingEntry?.queued ?? Boolean(billingEntry || record),
+    hasRecord: Boolean(record),
     verified: record?.verified ?? null, finalized: record?.finalized ?? null,
     corrections: record?.corrections ?? [], payments: record?.payments ?? [], history: record?.history ?? [],
   };

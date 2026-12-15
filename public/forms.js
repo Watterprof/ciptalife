@@ -53,7 +53,7 @@ export function getForm(state, action, context) {
     session: ['Ganti akun demo', 'Pilih petugas yang akan menjalankan langkah berikutnya.', 'Gunakan akun'],
     registerVisit: ['Daftarkan pasien', 'Pendaftaran kunjungan awal ke Poli atau IGD. Rawat inap dibuka setelah dokter memeriksa.', 'Daftarkan kunjungan'],
     visitDecision: ['Catat keputusan dokter', 'Keputusan Rawat Inap membuka tindakan lanjutkan ke rawat inap bagi petugas admisi.', 'Simpan keputusan'],
-    admit: ['Lanjutkan ke rawat inap', 'Data pasien, kunjungan asal, penjamin, dan alasan diambil dari kunjungan dan keputusan dokter.', 'Simpan admisi'],
+    admit: ['Registrasi Rawat Inap', 'Identitas diambil dari pendaftaran yang sudah ada. Konfirmasi indikasi, ruangan, dan bed.', 'Simpan Admisi'],
     assign: ['Tetapkan bed', 'Pasien berstatus Menunggu Penempatan menjadi Dirawat setelah bed ditetapkan.', 'Tetapkan bed'],
     transfer: ['Pindah ruang', 'Penempatan asal ditutup saat penempatan baru dimulai.', 'Simpan mutasi'],
     allergy: ['Catat status alergi', 'Status ini dibaca perawat sebelum mencatat pemberian obat.', 'Simpan status alergi'],
@@ -88,7 +88,8 @@ export function getForm(state, action, context) {
     acceptHandover: ['Terima operan', 'Konfirmasi penerimaan tugas dan informasi dari shift sebelumnya.', 'Konfirmasi'],
     plan: ['Catat evaluasi', 'Pilih luaran berdasarkan evaluasi petugas yang berwenang.', 'Simpan keputusan'],
     exit: ['Catat keluar aktual', 'Waktu ini menutup episode dan memindahkan bed ke pembersihan.', 'Tutup episode'],
-    billing: ['Kirim ke kasir simulasi', 'Periode kamar dan tindakan diteruskan dengan ID sumber yang sama.', 'Kirim rincian'],
+    discharge: ['Proses Pulang', 'Konfirmasi pemulangan pasien dan kirim tagihan ke antrean kasir.', 'Kirim Tagihan ke Kasir'],
+    billing: ['Kirim Tagihan ke Kasir', 'Rincian tagihan episode diteruskan ke antrean kasir.', 'Kirim Tagihan ke Kasir'],
     integrate: ['Simulasikan kiriman', 'Gunakan referensi yang sama untuk menguji pengiriman ulang.', 'Jalankan simulasi'],
     reconcile: ['Rekonsiliasi kiriman', 'Cocokkan referensi dengan penerima simulasi.', 'Cocokkan status'],
     bedStatus: ['Ubah status bed', 'Pastikan kesiapan bed sesuai kondisi ruang.', 'Simpan status'],
@@ -105,7 +106,11 @@ export function getForm(state, action, context) {
     case 'assign':
     case 'transfer': {
       const recommendation = action === 'assign' ? episode?.roomRecommendation : null;
-      const beds = state.beds.filter(bed => bed.status === 'ready').map(bed => {
+      const beds = state.beds.filter(bed => {
+        if (bed.status !== 'ready') return false;
+        const room = state.rooms.find(item => item.id === bed.room);
+        return room && room.active !== false;
+      }).map(bed => {
         const room = state.rooms.find(item => item.id === bed.room);
         return { bed, room, matches: Boolean(recommendation && roomType(room) === recommendation) };
       }).sort((a, b) => Number(b.matches) - Number(a.matches) ||
@@ -165,7 +170,7 @@ export function getForm(state, action, context) {
       break;
     case 'order':
       body = context.type === 'medication' ? hidden('type', 'medication') + prescriptionFields(state, episode) :
-        select('type', 'Unit tujuan', [['lab', 'Laboratorium'], ...(state.settings.radiology ? [['radiology', 'Radiologi']] : [])]) +
+        select('type', 'Unit tujuan', [['lab', 'Laboratorium'], ...(state.settings.radiology ? [['radiology', 'Radiologi']] : [])], context.type === 'lab' ? 'lab' : '') +
         group('orderLab', select('item', 'Pemeriksaan laboratorium', itemsOf(state, ['lab']))) +
         group('orderRadiology', select('item', 'Pemeriksaan radiologi', itemsOf(state, ['radiologi'])));
       break;
@@ -218,7 +223,7 @@ export function getForm(state, action, context) {
         text('text', 'Ringkasan SBAR');
       break;
     case 'plan':
-      body = select('outcome', 'Keputusan', ['Lanjut rawat', 'Pulang', 'Rujuk RS']) +
+      body = select('outcome', 'Keputusan', ['Lanjut rawat', 'Pulang', 'Rujuk RS'], context.outcome) +
         group('destination', input('destination', 'Tujuan rujukan') + text('condition', 'Kondisi pasien saat dirujuk') +
           check('urgent', 'Rujukan mendesak. Pasien dapat keluar walau tagihan atau pengiriman data belum selesai.')) +
         group('resume', text('text', 'Resume medis') + text('education', 'Edukasi atau tindak lanjut'));
@@ -231,7 +236,7 @@ export function getForm(state, action, context) {
       break;
     case 'bedStatus':
       body = select('status', 'Status bed', Object.entries(bedLabels).filter(([key]) => key !== 'occupied' &&
-        (key !== 'inactive' || state.user.role === 'admin')), state.beds.find(bed => bed.id === context.bed)?.status) +
+        (key !== 'inactive' || state.user.role === 'admin')), context.status ?? state.beds.find(bed => bed.id === context.bed)?.status) +
         text('reason', 'Alasan perubahan', { optional: true }) +
         '<p class="form-note">Alasan wajib bila bed diaktifkan atau dinonaktifkan karena mengubah kapasitas operasional.</p>';
       break;

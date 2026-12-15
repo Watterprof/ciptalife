@@ -62,4 +62,11 @@ export function priceSnapshot(state, code, at) {
   return tariff ? { code, tariff: tariff.id, unitPrice: tariff.price, unit: tariff.unit, pricedAt: at } : { code, tariff: null, unitPrice: null, pricedAt: at };
 }
 
-export const roomTariffCode = (state, roomId) => state.rooms.find(room => room.id === roomId)?.tariff ?? null;
+export function roomTariffCode(state, roomId, at) {
+  const room = state.rooms.find(item => item.id === roomId);
+  if (at && room?.tariffHistory?.length) {
+    const version = room.tariffHistory.findLast(item => !item.at || Date.parse(item.at) <= Date.parse(at));
+    return version?.code ?? null;
+  }
+  return room?.tariff ?? null;
+}

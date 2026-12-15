@@ -405,3 +405,52 @@ button.indicator:hover { border-color: #9db6d3; }
   .print-receipt .bill-sheet, .print-receipt .receipt { display: none; }
   .print-receipt .receipt.selected { display: block; }
 }
+
+/* Parameter Ruangan, Pemantauan Rawat Inap, Detail Rawat Inap, Dashboard */
+.dialog-wide { width: min(680px, calc(100% - 26px)); }
+.team-checks { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 6px 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: #fafcfe; }
+.bed-param-list { display: grid; gap: 8px; }
+.bed-param-row { display: grid; grid-template-columns: 96px minmax(0, 1fr) auto; align-items: center; gap: 8px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: #fafcfe; }
+.bed-param-locked { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.bed-add-row { display: flex; gap: 8px; margin-top: 8px; }
+.bed-add-row input { max-width: 220px; }
+
+.room-monitor-head { border-bottom: 1px solid var(--soft); padding-bottom: 12px; }
+.room-title-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.room-pic-line { margin-top: 6px; font-size: 12.5px; color: var(--muted); }
+.room-pic-line strong { color: var(--ink); }
+.room-cap-summary { text-align: right; white-space: nowrap; }
+.room-cap-summary strong { display: block; font-size: 16px; color: var(--brand-dark); }
+.monitor-patient-cell { display: grid; gap: 6px; }
+.monitor-bed-badges { display: flex; flex-wrap: wrap; gap: 6px; }
+.cell-list { display: grid; gap: 5px; margin: 0; padding: 0; list-style: none; font-size: 12.5px; }
+.cell-list li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 6px; }
+.cell-list li small { display: block; width: 100%; }
+
+.summary-subblock { padding: 0 17px 14px; border-top: 1px solid var(--soft); margin-top: 4px; }
+.summary-subblock h3 { margin: 12px 0 8px; font-size: 13px; color: var(--muted); font-weight: 700; }
+.service-actions { padding: 0 17px 10px; }
+.status-strip-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.room-nav-link { color: var(--brand-dark); text-decoration: underline; }
+.metric-text { font-size: 17px !important; line-height: 1.25 !important; letter-spacing: -.01em !important; }
+.metric-money { font-size: 21px !important; }
+.mini-trace { margin-top: 4px; }
+.mini-trace summary { color: var(--brand-dark); font-size: 12px; font-weight: 650; }
+.mini-trace a { color: var(--brand-dark); text-decoration: underline; }
+
+@media (max-width: 790px) {
+  .room-monitor-head { flex-direction: column; align-items: flex-start; }
+  .room-cap-summary { text-align: left; }
+  .status-strip-2 { grid-template-columns: 1fr; }
+  .monitor-table table, .monitor-table tbody { display: block; }
+  .monitor-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .monitor-table tbody tr { display: grid; grid-template-columns: 1fr; gap: 8px; padding: 12px 14px; border-top: 1px solid var(--soft); }
+  .monitor-table td { display: block; padding: 0; border: 0; overflow-wrap: anywhere; }
+  .monitor-table td::before { content: attr(data-label); display: block; margin-bottom: 2px; color: var(--muted); font-size: 11px; font-weight: 700; }
+  .monitor-table td.col-patient { order: 1; }
+  .monitor-table td.col-followups { order: 2; padding: 8px; border-radius: 8px; background: #f7f9fc; }
+  .monitor-table td:nth-child(2) { order: 3; }
+  .monitor-table td:nth-child(3) { order: 4; }
+  .monitor-table td:nth-child(4) { order: 5; }
+  .monitor-table td:nth-child(6) { order: 6; }
+}

@@ -70,20 +70,21 @@ test('Kunjungan: poli wajib untuk Poli, satu kunjungan aktif per pasien, masuk d
   assert.deepEqual(snapshot(store.read(), user('cashier')).visits, []);
 });
 
-test('Admisi hanya tersedia setelah dokter mencatat keputusan Rawat Inap (divalidasi di server)', t => {
+test('Admisi dapat dimulai langsung dari data pendaftaran atau kunjungan tanpa duplikasi episode aktif', t => {
   const store = useStore(t);
   const id = registerVisit(store);
-  assert.throws(() => act(store, 'loket', 'admit', { visit: id, room: 'A' }), { status: 409, message: /keputusan Rawat Inap/ });
-  assert.throws(() => decide(store, id, 'Rawat Inap', 'loket'), { status: 403 });
-  assert.throws(() => act(store, 'doctor', 'visitDecision', { visit: id, outcome: 'Rawat Inap', text: 'Alasan' }), { status: 400, message: /rekomendasi ruang/i });
-  assert.throws(() => decide(store, id, 'Rawat Inap', 'doctor', 'invalid'), { status: 400, message: /rekomendasi ruang/i });
-  decide(store, id, 'Selesai pelayanan');
-  assert.throws(() => act(store, 'loket', 'admit', { visit: id, room: 'A' }), { status: 409 });
-  decide(store, id, 'Rawat Inap');
-  assert.equal(visitOf(store, id).decisions.length, 2);
-  assert.equal(snapshot(store.read(), user('loket')).visits.find(item => item.id === id).decision.outcome, 'Rawat Inap');
   assert.throws(() => act(store, 'loket', 'admit', { visit: 'KJ-9999', room: 'A' }), { status: 404 });
   assert.throws(() => act(store, 'nurse', 'admit', { visit: id, room: 'A' }), { status: 403 });
+  // Admisi langsung dari kunjungan pendaftaran (dengan konfirmasi indikasi dan bed tersedia) berhasil memakai RM yang sama.
+  const direct = act(store, 'loket', 'admit', { visit: id, room: 'A', bed: 'A-01', diagnosis: 'Obs demam', reason: 'Sesak napas perlu rawat inap' });
+  assert.equal(direct.waiting, false);
+  assert.equal(episodeOf(store, direct.episode).rm, 'RM-016');
+  assert.equal(episodeOf(store, direct.episode).diagnosis, 'Obs demam');
+  // Kunjungan yang sudah diadmisi atau dirujuk tidak boleh diadmisi ulang.
+  assert.throws(() => act(store, 'loket', 'admit', { visit: id, room: 'A', bed: 'A-06' }), { status: 409 });
+  const refVisit = registerVisit(store, { rm: 'RM-017' });
+  act(store, 'doctor', 'visitDecision', { visit: refVisit, outcome: 'Rujuk RS', destination: 'RSUD', condition: 'Stabil', text: 'Rujuk' });
+  assert.throws(() => act(store, 'loket', 'admit', { visit: refVisit, room: 'A', bed: 'A-06' }), { status: 409 });
 });
 
 test('Admisi mengambil data dari kunjungan dan keputusan dokter; bed yang ada langsung menjadi Dirawat', t => {
@@ -131,23 +132,25 @@ test('Bed penuh: admisi tersimpan Menunggu Penempatan, cek ulang, lalu bed ditet
   assert.equal(store.read().episodes.filter(item => item.visit === id).length, 1);
 });
 
-test('Bed yang dipilih sudah diambil pasien lain: admisi tetap tersimpan dan bed lain dapat dipilih ulang', t => {
+test('Bed yang dipilih sudah diambil pasien lain: alokasi ditolak tanpa episode parsial dan bed lain dapat dipilih ulang', t => {
   const store = useStore(t);
   const first = registerVisit(store, { rm: 'RM-016' });
   const second = registerVisit(store, { rm: 'RM-017' });
   decide(store, first);
   decide(store, second);
   assert.equal(act(store, 'loket', 'admit', { visit: first, room: 'A', bed: 'A-01' }).waiting, false);
-  const lost = act(store, 'loket', 'admit', { visit: second, room: 'A', bed: 'A-01' });
-  assert.equal(lost.waiting, true);
-  assert.match(lost.message, /A-01 belum dapat dipakai/);
-  act(store, 'nurse', 'assign', { episode: lost.episode, bed: 'A-06' });
-  assert.equal(episodeOf(store, lost.episode).status, 'care');
-  assert.equal(episodeOf(store, lost.episode).nurse, 'nurse');
-  assert.throws(() => act(store, 'loket', 'admit', { visit: registerVisit(store, { rm: 'RM-018' }), room: 'A', bed: 'B-02' }), { status: 409 });
+  const episodeCountBefore = store.read().episodes.length;
+  assert.throws(() => act(store, 'loket', 'admit', { visit: second, room: 'A', bed: 'A-01' }), { status: 409, message: /tidak tersedia/i });
+  assert.equal(store.read().episodes.length, episodeCountBefore, 'tidak meninggalkan episode parsial');
+  assert.equal(visitOf(store, second).episode, null, 'kunjungan kedua tetap terbuka untuk pilih ulang');
+  const retried = act(store, 'loket', 'admit', { visit: second, room: 'A', bed: 'A-06' });
+  assert.equal(retried.waiting, false);
+  assert.equal(episodeOf(store, retried.episode).status, 'care');
+  assert.equal(episodeOf(store, retried.episode).placements[0].bed, 'A-06');
+  assert.throws(() => act(store, 'loket', 'admit', { visit: registerVisit(store, { rm: 'RM-018' }), room: 'A', bed: 'B-02' }), { status: 400 });
 });
 
-test('Admisi dari HTTP: ditolak tanpa keputusan dokter, pencarian pasien hanya untuk petugas pendaftaran', async t => {
+test('Admisi dari HTTP: validasi peran, pasien terdaftar langsung, dan penolakan bed bentrok tanpa episode parsial', async t => {
   const server = localServer(':memory:');
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   t.after(() => new Promise(resolve => server.close(resolve)));
@@ -158,7 +161,7 @@ test('Admisi dari HTTP: ditolak tanpa keputusan dokter, pencarian pasien hanya u
   const post = (cookie, input) => fetch(base + '/api/actions', { method: 'POST', headers: { 'Content-Type': 'application/json', Cookie: cookie }, body: JSON.stringify(input) });
   const [loket, doctor] = await Promise.all([signIn('loket'), signIn('doctor')]);
   const visit = (await (await post(loket, { action: 'registerVisit', rm: 'RM-016', unit: 'IGD', payer: 'BPJS', text: 'Uji HTTP' })).json()).visit;
-  assert.equal((await post(loket, { action: 'admit', visit, room: 'A' })).status, 409);
+  assert.equal((await post(loket, { action: 'admit', visit, room: 'A', bed: 'A-02' })).status, 409);
   assert.equal((await post(doctor, { action: 'registerVisit', rm: 'RM-017', unit: 'IGD', payer: 'BPJS', text: 'x' })).status, 403);
   const hits = await (await fetch(base + '/api/patients?q=lina', { headers: { Cookie: loket } })).json();
   assert.equal(hits[0].rm, 'RM-016');

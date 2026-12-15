@@ -19,9 +19,9 @@ const permissions = {
   note: clinical, amend: clinical, action: clinical, allergy: clinical, instruction: ['doctor'],
   changeTask: ['doctor'], performTask: ['nurse'], handover: ['nurse'], acceptHandover: ['nurse'],
   order: ['doctor'], dispense: ['pharmacy'], administer: ['nurse'], stopMedication: ['doctor'],
-  result: ['lab', 'radiology'], reviewResult: ['doctor'], plan: ['doctor'], exit: ['nurse', 'doctor'],
-  billing: ['cashier'], integrate: ['admin'], reconcile: ['admin'],
-  bedStatus: ['nurse', 'admin'], addBed: ['admin'], addRoom: ['admin'], config: ['admin'],
+  result: ['lab', 'radiology'], reviewResult: ['doctor'], plan: ['doctor'], exit: ['nurse', 'doctor'], discharge: ['nurse', 'doctor'],
+  billing: ['cashier', 'nurse', 'doctor'], integrate: ['admin'], reconcile: ['admin'],
+  bedStatus: ['nurse', 'admin'], addBed: ['admin'], addRoom: ['admin'], saveRoom: ['admin'], config: ['admin'],
 };
 export const visitLabels = {
   exam: 'Menunggu pemeriksaan', examining: 'Sedang diperiksa', awaitingResult: 'Menunggu hasil', newResult: 'Hasil baru belum ditinjau',
@@ -203,35 +203,64 @@ function visitDecision(state, input, user, now) {
 }
 
 function admit(state, input, user, now) {
-  const visit = find(state.visits ?? [], input.visit);
-  check(visit, 'Kunjungan tidak ditemukan.', 404);
-  check(!visit.episode, 'Kunjungan ini sudah memiliki admisi rawat inap (' + visit.episode + ').', 409);
-  check(visit.status === 'inpatient' && visit.decision?.outcome === 'Rawat Inap', 'Admisi rawat inap dibuka setelah dokter mencatat keputusan Rawat Inap pada kunjungan.', 409);
-  const active = activeEpisodeOf(state, visit.rm);
+  let visit = null;
+  let patient = null;
+  if (input.visit) {
+    visit = find(state.visits ?? [], input.visit);
+    check(visit, 'Kunjungan tidak ditemukan.', 404);
+    check(!visit.episode, 'Kunjungan ini sudah memiliki admisi rawat inap (' + visit.episode + ').', 409);
+    check(visit.status !== 'referred', 'Kunjungan ini berkeputusan rujuk ke rumah sakit lain.', 409);
+    patient = state.patients.find(item => item.rm === visit.rm);
+    check(patient, 'Pasien tidak ditemukan.', 404);
+  } else {
+    patient = state.patients.find(item => item.rm === input.rm);
+    check(patient, 'Pasien belum terdaftar. Pilih pasien dari data pendaftaran yang sudah ada.', 404);
+  }
+  const active = activeEpisodeOf(state, patient.rm);
   check(!active, 'Pasien sudah punya episode aktif ' + active?.id + '. Buka episode tersebut.', 409, { episode: active?.id });
   const room = find(state.rooms, input.room);
   check(room, 'Pilih ruang tujuan yang terdaftar.');
-  const bed = typeof input.bed === 'string' && input.bed.trim() ? identifyBed(state, input.bed.trim()) : null;
+  check(room.active !== false, 'Ruangan sedang nonaktif dan tidak dapat dipilih untuk admisi.', 409);
+  const bedCode = typeof input.bed === 'string' && input.bed.trim() ? input.bed.trim() : null;
+  check(visit || bedCode, 'Pilih bed yang tersedia untuk mendaftarkan pasien rawat inap.');
+  const bed = bedCode ? identifyBed(state, bedCode) : null;
   check(!bed || bed.room === room.id, 'Bed tidak berada di ruang yang dipilih.');
-  const admittedAt = timestamp(input, now, visit.decision.at);
+  const floor = visit?.decision?.at ?? visit?.at ?? patient.createdAt ?? '2026-01-01T00:00:00+07:00';
+  const admittedAt = timestamp(input, now, floor);
+  if (bed) {
+    const blocked = bedBlock(state, bed, admittedAt);
+    check(!blocked, blocked, 409);
+  }
+  const diagnosis = typeof input.diagnosis === 'string' ? input.diagnosis.trim().slice(0, 500) : (visit?.notes?.at(-1)?.diagnosis ?? '');
+  const reasonText = typeof input.reason === 'string' && input.reason.trim() ? input.reason.trim().slice(0, 2500)
+    : (visit?.decision?.text || visit?.reason || diagnosis);
+  check(reasonText || diagnosis, 'Isi diagnosis atau indikasi masuk rawat inap.');
+  const payer = typeof input.payer === 'string' && ['BPJS', 'Umum', 'Asuransi', 'Penjamin lainnya'].includes(input.payer)
+    ? input.payer : (visit?.payer ?? (patient.bpjs ? 'BPJS' : 'Umum'));
   const id = 'RI-' + String(state.counter++).padStart(3, '0');
+  const initialDoctors = visit?.decision?.author ? [visit.decision.author] : (visit?.doctor ? [visit.doctor] : []);
   const episode = {
-    id, registration: 'REG-' + id, rm: visit.rm, source: visit.unit === 'IGD' ? 'IGD' : 'Rawat Jalan', origin: visit.id, visit: visit.id,
-    visitUnit: visit.unit, visitPoli: visit.poli, target: room.id, payer: visit.payer, reason: visit.decision.text,
-    admittedAt, status: 'waiting', doctors: [visit.decision.author], nurse: null, diagnosis: '', allergy: 'Belum diverifikasi',
+    id, registration: 'REG-' + id, rm: patient.rm,
+    source: visit ? (visit.unit === 'IGD' ? 'IGD' : 'Rawat Jalan') : 'Langsung',
+    origin: visit?.id ?? '', visit: visit?.id ?? null,
+    visitUnit: visit?.unit ?? '', visitPoli: visit?.poli ?? '', target: room.id, payer,
+    reason: reasonText || diagnosis,
+    admittedAt, status: 'waiting', doctors: initialDoctors, nurse: null, diagnosis, allergy: 'Belum diverifikasi',
     placements: [], notes: [], actions: [], supplies: [], tasks: [], orders: [], handovers: [], plan: null, exit: null, author: user.id,
   };
   state.episodes.unshift(episode);
-  visit.episode = id;
-  visit.status = 'admitted';
-  const blocked = bed ? bedBlock(state, bed, admittedAt) : null;
-  if (bed && !blocked) {
+  if (visit) {
+    visit.episode = id;
+    visit.status = 'admitted';
+  }
+  if (bed) {
     placement(state, episode, { bed: bed.id, at: admittedAt }, user, now, false);
-    return { episode: id, visit: visit.id, waiting: false, message: 'Admisi disimpan. Pasien dirawat di ' + bed.id + '.' };
+    return { episode: id, visit: visit?.id ?? null, rm: patient.rm, bed: bed.id, waiting: false,
+      message: patient.name + ' terdaftar di ' + room.name + ', bed ' + bed.id + '.' };
   }
   return {
-    episode: id, visit: visit.id, waiting: true,
-    message: 'Admisi disimpan dengan status Menunggu Penempatan. ' + (bed ? 'Bed ' + bed.id + ' belum dapat dipakai.' : 'Tetapkan bed saat sudah tersedia.'),
+    episode: id, visit: visit?.id ?? null, rm: patient.rm, bed: null, waiting: true,
+    message: 'Admisi disimpan dengan status Menunggu Penempatan. Tetapkan bed saat sudah tersedia.',
   };
 }
 
@@ -382,6 +411,8 @@ function visitCommand(state, action, visit, input, user, now) {
 }
 
 function bedBlock(state, bed, at) {
+  const room = find(state.rooms, bed.room);
+  if (room?.active === false) return 'Ruangan tujuan sedang nonaktif. Pilih ruangan dan bed yang operasional.';
   if (bed.status !== 'ready' || occupancy(state, bed)) return 'Bed tujuan sudah tidak tersedia. Pilih bed lain.';
   if (state.episodes.some(item => item.placements.some(place => place.bed === bed.id && Date.parse(place.end) > Date.parse(at)))) {
     return 'Waktu penempatan bertumpang tindih dengan riwayat bed tujuan. Periksa waktu atau pilih bed lain.';
@@ -613,6 +644,8 @@ function masterCommand(state, action, input, user, now) {
     const bed = identifyBed(state, input.bed);
     check(!occupancy(state, bed), 'Bed masih terisi dan tidak dapat diubah.', 409);
     const next = choice(input, 'status', user.role === 'admin' ? ['ready', 'cleaning', 'inactive'] : ['ready', 'cleaning'], 'status bed');
+    check(next === 'inactive' || find(state.rooms, bed.room)?.active !== false,
+      'Aktifkan ruangan terlebih dahulu sebelum mengubah bed menjadi operasional.', 409);
     const capacityChange = (bed.status === 'inactive') !== (next === 'inactive');
     check(!capacityChange || user.role === 'admin', 'Hanya admin fasilitas yang dapat mengaktifkan atau menonaktifkan bed.', 403);
     check(next !== bed.status, 'Bed sudah berstatus tersebut.', 409);
@@ -632,9 +665,102 @@ function masterCommand(state, action, input, user, now) {
     check(/^[A-Z0-9]+$/.test(id) && !find(state.rooms, id), 'Kode ruang harus unik dan berisi huruf atau angka.');
     const tariff = typeof input.tariff === 'string' && input.tariff ? input.tariff : null;
     check(!tariff || (state.tariffs ?? []).some(item => item.code === tariff && item.category === 'kamar'), 'Pilih tarif kamar yang terdaftar.');
-    state.rooms.push({ id, name: value(input, 'name', 'nama ruang', 100), block: value(input, 'block', 'blok', 20),
-      floor: value(input, 'floor', 'lantai', 20), className: value(input, 'className', 'kelas', 40), tariff });
+    state.rooms.push({
+      id, name: value(input, 'name', 'nama ruang', 100),
+      group: typeof input.group === 'string' ? input.group.trim().slice(0, 80) : '',
+      block: value(input, 'block', 'blok', 20),
+      floor: value(input, 'floor', 'lantai', 20),
+      className: value(input, 'className', 'kelas', 40),
+      tariff,
+      picDoctor: null, picNurse: null, supportTeam: [], active: true,
+    });
     return 'Ruang ditambahkan ke master fasilitas.' + (tariff ? '' : ' Tarif kamar belum ditetapkan.');
+  }
+  if (action === 'saveRoom') {
+    const id = value(input, 'id', 'kode ruang', 16).toUpperCase();
+    check(/^[A-Z0-9-]+$/.test(id), 'Kode ruang hanya berisi huruf, angka, dan tanda hubung.');
+    const existing = find(state.rooms, id);
+    const createMode = input.mode === 'create' || (!existing && input.mode !== 'edit');
+    if (createMode) check(!existing, 'Kode ruang ' + id + ' sudah terdaftar.', 409);
+    else check(existing, 'Ruangan tidak ditemukan.', 404);
+    const name = value(input, 'name', 'nama ruangan', 100);
+    const group = typeof input.group === 'string' ? input.group.trim().slice(0, 80) : '';
+    const block = typeof input.block === 'string' && input.block.trim() ? input.block.trim().slice(0, 20) : '-';
+    const floor = typeof input.floor === 'string' && input.floor.trim() ? input.floor.trim().slice(0, 20) : '-';
+    const className = typeof input.className === 'string' && input.className.trim() ? input.className.trim().slice(0, 40) : 'Umum';
+    const tariff = typeof input.tariff === 'string' && input.tariff.trim() ? input.tariff.trim() : null;
+    check(!tariff || (state.tariffs ?? []).some(item => item.code === tariff && item.category === 'kamar'), 'Pilih tarif kamar yang terdaftar.');
+    const picDoctor = typeof input.picDoctor === 'string' && input.picDoctor.trim() ? input.picDoctor.trim() : null;
+    check(!picDoctor || users.some(item => item.id === picDoctor && item.role === 'doctor' && item.facility === state.facility), 'Pilih dokter penanggung jawab yang terdaftar.');
+    const picNurse = typeof input.picNurse === 'string' && input.picNurse.trim() ? input.picNurse.trim() : null;
+    check(!picNurse || users.some(item => item.id === picNurse && item.role === 'nurse' && item.facility === state.facility), 'Pilih perawat penanggung jawab yang terdaftar.');
+    const rawTeam = Array.isArray(input.supportTeam) ? input.supportTeam
+      : (typeof input.supportTeam === 'string' && input.supportTeam.trim() ? input.supportTeam.split(',').map(s => s.trim()).filter(Boolean) : []);
+    const supportTeam = [...new Set(rawTeam)];
+    check(supportTeam.every(uid => users.some(item => item.id === uid && item.facility === state.facility)), 'Pilih anggota tim pendukung yang terdaftar.');
+    const active = input.active === undefined ? true : (input.active === true || input.active === 'true' || input.active === 'active');
+    const existingBeds = state.beds.filter(bed => bed.room === id);
+    if (!active && existingBeds.some(bed => occupancy(state, bed))) {
+      throw new RequestError(409, 'Ruangan masih memiliki bed terisi dan tidak dapat dinonaktifkan.');
+    }
+    const rawBeds = Array.isArray(input.beds) ? input.beds : [];
+    const seenSuffixes = new Set();
+    const plannedUpdates = [];
+    const plannedAdds = [];
+    for (const row of rawBeds) {
+      const bedObj = row && typeof row === 'object' ? row : {};
+      const existingBed = bedObj.id ? existingBeds.find(item => item.id === bedObj.id) : null;
+      const requestedStatus = bedObj.status ?? 'ready';
+      if (existingBed) {
+        if (occupancy(state, existingBed)) {
+          check(!bedObj.status || bedObj.status === 'occupied', 'Bed ' + existingBed.id + ' masih terisi dan statusnya tidak dapat diubah.', 409);
+        } else {
+          check(['ready', 'cleaning', 'inactive'].includes(requestedStatus), 'Pilih status bed yang valid.');
+          const nextStatus = active ? requestedStatus : 'inactive';
+          if (nextStatus !== existingBed.status) {
+            plannedUpdates.push({ bed: existingBed, nextStatus, reason: typeof bedObj.reason === 'string' && bedObj.reason.trim() ? bedObj.reason.trim().slice(0, 500) : 'Perubahan parameter ruangan' });
+          }
+        }
+      } else {
+        const suffix = value({ suffix: bedObj.suffix ?? '' }, 'suffix', 'kode atau nomor bed', 8).toUpperCase();
+        check(/^[A-Z0-9]+$/.test(suffix), 'Kode bed hanya berisi huruf dan angka.');
+        check(!seenSuffixes.has(suffix), 'Nomor bed ' + suffix + ' duplikat pada ruangan ini.');
+        seenSuffixes.add(suffix);
+        const bedId = id + '-' + suffix;
+        check(!find(state.beds, bedId), 'Bed ' + bedId + ' sudah terdaftar.', 409);
+        check(['ready', 'cleaning', 'inactive'].includes(requestedStatus), 'Pilih status awal bed yang valid.');
+        const nextStatus = active ? requestedStatus : 'inactive';
+        plannedAdds.push({ id: bedId, room: id, status: nextStatus, capacity: [{ at: now, active: nextStatus !== 'inactive' }] });
+      }
+    }
+    if (!active) {
+      for (const bed of existingBeds) {
+        if (!occupancy(state, bed) && bed.status !== 'inactive' && !plannedUpdates.some(u => u.bed === bed)) {
+          plannedUpdates.push({ bed, nextStatus: 'inactive', reason: 'Ruangan dinonaktifkan' });
+        }
+      }
+    }
+    const payload = { id, name, group, block, floor, className, tariff, picDoctor, picNurse, supportTeam, active };
+    if (createMode) {
+      state.rooms.push(payload);
+    } else {
+      if ((existing.tariff ?? null) !== tariff) {
+        (existing.tariffHistory ??= [{ at: null, code: existing.tariff ?? null }]).push({ at: now, code: tariff });
+      }
+      Object.assign(existing, payload);
+    }
+    for (const { bed, nextStatus, reason } of plannedUpdates) {
+      const capacityChange = (bed.status === 'inactive') !== (nextStatus === 'inactive');
+      if (capacityChange) {
+        bed.capacity ??= [{ at: '2026-11-01T00:00:00+07:00', active: bed.status !== 'inactive' }];
+        bed.capacity.push({ at: now, active: nextStatus !== 'inactive' });
+      }
+      bed.history ??= [];
+      bed.history.push({ from: bed.status, to: nextStatus, reason, ...stamp(user, now) });
+      bed.status = nextStatus;
+    }
+    for (const newBed of plannedAdds) state.beds.push(newBed);
+    return createMode ? 'Parameter ruangan dan bed berhasil ditambahkan.' : 'Parameter ruangan berhasil diperbarui.';
   }
   if (action === 'tariffSave') {
     const code = value(input, 'code', 'kode tarif', 30).toUpperCase();
@@ -775,10 +901,70 @@ function episodeCommand(state, action, episode, input, user, now) {
       episode.status = 'closed';
       return 'Episode ditutup. Bed masuk pembersihan.';
     }
+    case 'discharge': {
+      const place = activePlace(episode);
+      check(['care', 'plan'].includes(episode.status) && place, 'Pasien tidak berada dalam perawatan aktif di bed.', 409);
+      const floor = latestCareEvent(episode);
+      check(!input.at || minute(input.at) >= minute(floor),
+        'Waktu keluar mendahului pelayanan yang sudah tercatat (' + new Date(floor).toISOString() + '). Periksa waktu keluar atau koreksi catatan terkait.', 409);
+      const at = timestamp(input, now, floor);
+      const noteText = typeof input.text === 'string' && input.text.trim()
+        ? input.text.trim().slice(0, 2500)
+        : 'Pasien dipulangkan dan tagihan diteruskan ke kasir.';
+      if (!episode.plan || episode.plan.outcome === 'Lanjut rawat') {
+        const plan = { outcome: 'Pulang', resume: noteText, education: 'Kontrol sesuai anjuran.', ...stamp(user, at, now) };
+        episode.plans ??= episode.plan ? [{ ...episode.plan, version: 1 }] : [];
+        plan.version = episode.plans.length + 1;
+        episode.plans.push(plan);
+        episode.plan = plan;
+      }
+      release(state, place, at);
+      episode.exit = { ...stamp(user, at, now), text: noteText };
+      episode.status = 'closed';
+      if (input.simulateBillingFailure === 'on' || input.simulateBillingFailure === true) {
+        const previous = state.billing[episode.id];
+        state.billing[episode.id] = {
+          items: previous?.items ?? {},
+          at: now,
+          by: user.id,
+          queued: false,
+          billNumber: state.bills?.[episode.id]?.billNumber ?? previous?.billNumber ?? ('TAG-' + episode.id),
+          queueNumber: previous?.queueNumber ?? null,
+          status: 'Gagal dikirim',
+          error: 'Gagal meneruskan tagihan ke kasir (simulasi gangguan pengiriman). Coba kirim ulang dengan aman.',
+          failedAt: now,
+          sends: previous?.sends ?? 0,
+          firstAt: previous?.firstAt ?? null,
+        };
+        return 'Pasien dipulangkan dan bed masuk pembersihan, tetapi pengiriman tagihan ke kasir gagal. Silakan coba kirim ulang.';
+      }
+      const count = simulatedCashier(state, episode, user, now);
+      return 'Pasien dipulangkan (' + state.billing[episode.id].queueNumber + ') dan ' + count + ' rincian diteruskan ke antrean kasir.';
+    }
     case 'billing': {
       check(episode.status === 'closed', 'Rincian dikirim ke kasir setelah keluar aktual tercatat. Periode kamar aktif belum memiliki durasi akhir.', 409);
+      if (state.billing[episode.id]?.queued && (input.simulateBillingFailure === 'on' || input.simulateBillingFailure === true)) {
+        return 'Tagihan sudah masuk antrean kasir (' + state.billing[episode.id].queueNumber + ').';
+      }
+      if (input.simulateBillingFailure === 'on' || input.simulateBillingFailure === true) {
+        const previous = state.billing[episode.id];
+        state.billing[episode.id] = {
+          items: previous?.items ?? {},
+          at: now,
+          by: user.id,
+          queued: false,
+          billNumber: state.bills?.[episode.id]?.billNumber ?? previous?.billNumber ?? ('TAG-' + episode.id),
+          queueNumber: previous?.queueNumber ?? null,
+          status: 'Gagal dikirim',
+          error: 'Gagal meneruskan tagihan ke kasir (simulasi gangguan pengiriman). Coba kirim ulang dengan aman.',
+          failedAt: now,
+          sends: previous?.sends ?? 0,
+          firstAt: previous?.firstAt ?? null,
+        };
+        return 'Pengiriman tagihan ke kasir gagal. Silakan coba kirim ulang.';
+      }
       const count = simulatedCashier(state, episode, user, now);
-      return count + ' sumber tersedia di kasir simulasi.';
+      return count + ' sumber dikirim ke antrean kasir (' + state.billing[episode.id].queueNumber + ').';
     }
     case 'integrate': {
       const target = choice(input, 'target', ['SATUSEHAT', 'BPJS'], 'layanan simulasi');
@@ -810,7 +996,7 @@ export function execute(state, user, input, now = new Date().toISOString()) {
     const visit = find(state.visits ?? [], input.visit);
     check(visit, 'Kunjungan tidak ditemukan.', 404);
     result = visitCommand(state, action, visit, input, user, now);
-  } else if (['bedStatus', 'addBed', 'addRoom', 'config', 'tariffSave', 'tariffToggle', 'stockIn'].includes(action)) {
+  } else if (['bedStatus', 'addBed', 'addRoom', 'saveRoom', 'config', 'tariffSave', 'tariffToggle', 'stockIn'].includes(action)) {
     result = { message: masterCommand(state, action, input, user, now) };
   } else if (action === 'reconcile') {
     const item = state.integrations.find(row => row.key === input.item);
@@ -829,11 +1015,18 @@ export function execute(state, user, input, now = new Date().toISOString()) {
     const allowedWhenWaiting = ['assign', 'team', 'integrate'];
     check(episode.status !== 'waiting' || allowedWhenWaiting.includes(action), 'Terima pasien sebelum mencatat pelayanan.', 409);
     result = { message: episodeCommand(state, action, episode, input, user, now), episode: episode.id };
+    if (action === 'discharge' || action === 'billing') {
+      const b = state.billing?.[episode.id];
+      result.billingStatus = b?.status ?? null;
+      result.billingQueued = Boolean(b?.queued);
+      result.billNumber = b?.billNumber ?? ('TAG-' + episode.id);
+      result.queueNumber = b?.queueNumber ?? null;
+    }
   }
   state.audit.unshift({ id: uid('AUD'), action, actor: user.id, episode: result.episode ?? null, subject: input.item ?? input.bed ?? input.id ?? result.visit ?? result.rm ?? null, at: now });
   if (attempt) {
     state.requests[attempt] = { action, result, at: now };
-    const keys = Object.keys(state.requests);
+    const keys = Object.keys(state.requests).filter(key => !['admit', 'discharge'].includes(state.requests[key].action));
     for (const stale of keys.slice(0, Math.max(0, keys.length - 500))) delete state.requests[stale];
   }
   return result;
@@ -871,7 +1064,7 @@ export function snapshot(state, user, now = new Date().toISOString()) {
       };
     };
     if (user.role === 'admin') return { ...summary, ...episode, supplies: episode.supplies ?? [], room: room.id, details: true, ...billing() };
-    if (clinical.includes(user.role)) return { ...summary, ...episode, supplies: episode.supplies ?? [], room: room.id, details: true };
+    if (clinical.includes(user.role)) return { ...summary, ...episode, supplies: episode.supplies ?? [], room: room.id, details: true, ...billing() };
     if (user.role === 'cashier') return {
       ...summary, ...billing(), exit: episode.exit ? { at: episode.exit.at } : null,
       plan: episode.plan ? { outcome: episode.plan.outcome, destination: episode.plan.destination } : null,
@@ -901,6 +1094,7 @@ export function snapshot(state, user, now = new Date().toISOString()) {
       id: visit.id, rm: visit.rm, name: patient?.name, birth: patient?.birth, gender: patient?.gender, unit: visit.unit, poli: visit.poli,
       unitName: visitUnit(visit), payer: visit.payer, reason: visit.reason, at: visit.at, status: visit.status, phase, statusLabel: visitLabels[phase],
       episode: visit.episode, doctor: visit.doctor ?? null,
+      admissionDiagnosis: registered.includes(user.role) ? visit.notes?.at(-1)?.diagnosis ?? '' : undefined,
     };
     if (visitOrderType) return { ...base, orders: visit.orders.filter(order => order.type === visitOrderType) };
     return {
@@ -912,11 +1106,39 @@ export function snapshot(state, user, now = new Date().toISOString()) {
   }).sort((a, b) => Date.parse(b.at) - Date.parse(a.at)) : [];
   const billingRoles = ['admin', 'cashier', 'manager'].includes(user.role);
   const stockRoles = ['admin', 'pharmacy', 'nurse', 'manager'].includes(user.role);
+  const registeredPatients = registered.includes(user.role)
+    ? state.patients.map(patient => ({
+      rm: patient.rm,
+      name: patient.name,
+      birth: patient.birth,
+      gender: patient.gender,
+      hasBpjs: Boolean(patient.bpjs),
+      activeEpisode: activeEpisodeOf(state, patient.rm)?.id ?? null,
+      activeVisit: (state.visits ?? []).find(visit => visit.rm === patient.rm && openVisit.includes(visit.status))?.id ?? null,
+    }))
+    : [];
+  const roomPendingBills = ['admin', 'manager', 'nurse', 'doctor', 'loket', 'cashier'].includes(user.role)
+    ? Object.fromEntries(state.rooms.map(room => {
+      const pending = state.episodes.filter(ep => {
+        if (ep.status !== 'closed') return false;
+        const last = ep.placements.at(-1);
+        const epRoom = last ? identifyBed(state, last.bed).room : ep.target;
+        if (epRoom !== room.id) return false;
+        const rec = state.bills?.[ep.id];
+        const entry = state.billing?.[ep.id];
+        return (entry?.queued ?? Boolean(entry || rec)) && rec?.status !== 'final';
+      }).length;
+      return [room.id, pending];
+    }))
+    : {};
   return {
     user, users: listPublicUsers(), roles, episodes, rooms: state.rooms, beds, settings: state.settings, now, visits, poli: poliList,
     unitDoctors: state.settings.unitDoctors ?? defaultUnitDoctors,
+    registeredPatients,
+    roomPendingBills,
     items: state.items ?? [], services: (state.items ?? []).filter(item => item.kind === 'tindakan'),
-    tariffs: billingRoles ? state.tariffs ?? [] : [], tariffCategories,
+    tariffs: billingRoles ? state.tariffs ?? [] : (user.role === 'nurse' ? (state.tariffs ?? []).filter(t => t.category === 'kamar') : []),
+    tariffCategories,
     stock: stockRoles ? state.stock ?? {} : {}, stockLedger: ['admin', 'pharmacy'].includes(user.role) ? (state.stockLedger ?? []).slice(0, 60) : [],
     indicators: ['admin', 'manager'].includes(user.role) ? inpatientIndicators(state, now) : null,
     audit: user.role === 'admin' ? state.audit : [],
@@ -974,4 +1196,138 @@ function occupancyReportRows(state, low, high, cutoff) {
     const occupied = breakdown.reduce((total, item) => total + item.hours, 0);
     return { room: room.name, roomId: room.id, denominator, occupied, percent: denominator ? occupied / denominator * 100 : null, breakdown, anomalies };
   });
+}
+
+export function monthlyReport(state, user, monthInput, now = new Date().toISOString()) {
+  const allowedRoles = ['admin', 'manager', 'cashier', 'nurse', 'doctor', 'loket'];
+  check(user.facility === state.facility && allowedRoles.includes(user.role), 'Laporan bulanan tersedia untuk petugas fasilitas ini.', 403);
+  const rawMonth = typeof monthInput === 'string' ? monthInput.trim() : '';
+  check(!rawMonth || /^\d{4}-(0[1-9]|1[0-2])$/.test(rawMonth), 'Pilih bulan laporan yang valid (YYYY-MM).');
+  const month = rawMonth || todayWib(now).slice(0, 7);
+  const [yearNum, monthNum] = month.split('-').map(Number);
+  check(yearNum >= 1 && yearNum < 9999, 'Pilih tahun laporan yang valid.');
+  const nextMonth = monthNum === 12 ? String(yearNum + 1).padStart(4, '0') + '-01'
+    : month.slice(0, 4) + '-' + String(monthNum + 1).padStart(2, '0');
+  const periodStart = month + '-01T00:00:00+07:00';
+  const periodEnd = nextMonth + '-01T00:00:00+07:00';
+  const low = Date.parse(periodStart);
+  const high = Date.parse(periodEnd);
+  const nowMs = Date.parse(now);
+  const isCurrentMonth = nowMs >= low && nowMs < high;
+  const isFuture = nowMs <= low;
+  const cutoff = Math.min(high, nowMs);
+  const effectiveCutoff = cutoff > low ? cutoff : low;
+  const dataStartMs = state.dataStart ? Date.parse(state.dataStart) : null;
+  const earliestCapacityMs = state.beds.flatMap(b => b.capacity ?? []).reduce((min, item) => {
+    const t = Date.parse(item.at);
+    return Number.isFinite(t) && t < min ? t : min;
+  }, Infinity);
+  const canSeeBilling = ['admin', 'manager', 'cashier'].includes(user.role);
+  const canTrace = episode => user.role !== 'doctor' || assigned(episode, user);
+  const inPeriod = at => Date.parse(at) >= low && Date.parse(at) < effectiveCutoff;
+  const occupancyByRoom = new Map(cutoff > low
+    ? occupancyReportRows(state, low, high, effectiveCutoff).map(row => [row.roomId, row])
+    : []);
+  const visibleEpisodes = new Set(state.episodes.filter(canTrace).map(episode => episode.id));
+
+  const bedRoomMap = new Map(state.beds.map(bed => [bed.id, bed.room]));
+  const dischargedRoomOf = episode => (episode.placements?.at(-1)?.bed ? bedRoomMap.get(episode.placements.at(-1).bed) : null) ?? episode.target;
+
+  const rooms = state.rooms.map(room => {
+    const occupancy = occupancyByRoom.get(room.id);
+    const operationalHours = occupancy?.denominator ?? 0;
+    const occupiedHours = occupancy?.occupied ?? 0;
+
+    let occupancyStatus = 'ok';
+    let occupancyMessage = '';
+    let occupancyPercent = operationalHours > 0 ? (occupiedHours / operationalHours) * 100 : null;
+    if (isFuture) {
+      occupancyStatus = 'future';
+      occupancyPercent = null;
+      occupancyMessage = 'Periode belum berjalan';
+    } else if (dataStartMs > low || (low < earliestCapacityMs && Number.isFinite(earliestCapacityMs)) ||
+      state.beds.some(bed => bed.room === room.id && !bed.capacity?.length)) {
+      occupancyStatus = 'unavailable';
+      occupancyPercent = null;
+      occupancyMessage = 'Data historis belum tersedia';
+    } else if (operationalHours <= 0) {
+      occupancyStatus = 'no_capacity';
+      occupancyMessage = 'Kapasitas belum tersedia';
+    }
+    if (occupancy?.anomalies.length && occupancyStatus !== 'future') {
+      occupancyStatus = 'unavailable';
+      occupancyPercent = null;
+      occupancyMessage = 'Data historis belum tersedia';
+    }
+
+    const admissions = state.episodes.filter(ep => ep.target === room.id && inPeriod(ep.admittedAt));
+    const endedInRoom = state.episodes.filter(ep => dischargedRoomOf(ep) === room.id);
+    const discharges = endedInRoom.filter(ep => inPeriod(ep.exit?.at));
+
+    let billedTotal = null;
+    let paidTotal = null;
+    let billsCount = 0;
+    let unpricedBillsCount = 0;
+    let paymentsCount = 0;
+    let incompleteItemsCount = 0;
+    if (canSeeBilling) {
+      for (const ep of endedInRoom) {
+        const entry = state.billing?.[ep.id];
+        const record = state.bills?.[ep.id];
+        if (entry && entry.queued !== false && inPeriod(entry.firstAt ?? entry.at)) {
+          const lines = Object.values(entry.items ?? {});
+          const sentTotal = Object.hasOwn(entry, 'firstTotal') ? entry.firstTotal
+            : lines.reduce((total, line) => total + (line.subtotal ?? 0), 0);
+          if (sentTotal === null) unpricedBillsCount++;
+          else billedTotal = (billedTotal ?? 0) + sentTotal;
+          incompleteItemsCount += lines.filter(line => line.needsConfig).length;
+          billsCount++;
+        }
+        for (const payment of record?.payments ?? []) {
+          if (!inPeriod(payment.at)) continue;
+          paidTotal = (paidTotal ?? 0) + payment.amount;
+          paymentsCount++;
+        }
+      }
+    }
+
+    return {
+      roomId: room.id,
+      roomName: room.name,
+      group: room.group ?? '',
+      active: room.active !== false,
+      occupiedHours,
+      occupiedBedDays: occupiedHours / 24,
+      operationalHours,
+      operationalBedDays: operationalHours / 24,
+      occupancyPercent,
+      occupancyStatus,
+      occupancyMessage,
+      admissionsCount: admissions.length,
+      dischargesCount: discharges.length,
+      admissionIds: admissions.filter(canTrace).map(ep => ep.id),
+      dischargeIds: discharges.filter(canTrace).map(ep => ep.id),
+      occupancyEpisodes: (occupancy?.breakdown ?? []).filter(item => visibleEpisodes.has(item.episode))
+        .map(item => ({ ...item, bedDays: item.hours / 24 })),
+      billedTotal,
+      paidTotal,
+      billsCount,
+      unpricedBillsCount,
+      paymentsCount,
+      incompleteItemsCount,
+    };
+  });
+
+  return {
+    month,
+    periodStart,
+    periodEnd,
+    cutoff: cutoff > low ? new Date(effectiveCutoff).toISOString() : null,
+    isCurrentMonth,
+    isFuture,
+    dataStart: state.dataStart ?? null,
+    canSeeBilling,
+    formula: 'Okupansi bulanan = Total hari-bed terisi ÷ Total hari-bed operasional × 100%',
+    rooms,
+  };
 }

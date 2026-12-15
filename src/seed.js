@@ -144,6 +144,7 @@ export function addHistory(state, now = new Date()) {
   observe(110, e1, 'Suhu', '37.1');
   run(98, 'doctor', 'plan', { episode: e1, outcome: 'Pulang', text: 'Luka membaik, afebris 24 jam.', education: 'Rawat luka di rumah; kontrol Poli Umum lima hari lagi.' });
   run(96, 'nurse', 'exit', { episode: e1, text: 'Pasien pulang bersama keluarga.' });
+  run(95.8, 'nurse', 'billing', { episode: e1 });
   run(95.5, 'nurse', 'bedStatus', { bed: 'A-06', status: 'ready' });
 
   // 3. Wati: kunjungan IGD dengan lab di kunjungan asal (dibukukan terpisah), rawat inap, resep pulang, tagihan lunas.
@@ -328,8 +329,8 @@ export function addHistory(state, now = new Date()) {
   run(1, 'admin', 'integrate', { episode: e4, target: 'SATUSEHAT', requestId: 'DEMO-RI-WATI' });
   run(0.8, 'admin', 'integrate', { episode: e3, target: 'BPJS', requestId: 'DEMO-RI-YUSUF', ambiguous: 'on' });
 
-  // Awal data operasional rawat inap demo (penempatan pertama). BOR periode yang lebih panjang dari ini (lebih dari 14 hari) ditampilkan "Belum tersedia".
-  state.dataStart = at(340);
+  // Awal data operasional rawat inap demo (penempatan pertama). BOR periode yang lebih panjang dari ini (lebih dari 15 hari) ditampilkan "Belum tersedia".
+  state.dataStart = at(360);
   state.historySeeded = true;
   return state;
 }

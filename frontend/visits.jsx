@@ -1,5 +1,7 @@
-import React from 'react';
+import React, { useState } from 'react';
+import { birthDate } from '../public/ui.js';
 import { filterVisits, visitTable } from '../public/views.js';
+import { ActionButton, Badge, DataTable, Heading, Panel, Patient } from './common.jsx';
 import { Icon, Template } from './template.jsx';
 
 const statuses = [
@@ -8,20 +10,65 @@ const statuses = [
 ];
 
 export function Visits({ state, filter, onFilter }) {
+  const [patientQuery, setPatientQuery] = useState('');
+  const canAdmit = ['loket', 'admin'].includes(state.user.role);
   const visits = filterVisits(state, filter);
+  const cleanQuery = patientQuery.trim().toLowerCase();
+  const patients = (state.registeredPatients ?? []).filter(row => {
+    if (!cleanQuery) return true;
+    return [row.name, row.rm].some(val => val.toLowerCase().includes(cleanQuery));
+  });
+  const shownPatients = cleanQuery ? patients.slice(0, 12) : patients.slice(0, 8);
+
   return <>
-    <div className="page-heading">
-      <div>
-        <h1>Kunjungan Poli dan IGD</h1>
-        <p>Daftar pelayanan unit tujuan. Admisi rawat inap dibuka setelah dokter mencatat keputusan Rawat Inap.</p>
+    <Heading title="Pendaftaran dan Kunjungan"
+      description="Daftar pasien terdaftar dan kunjungan Poli/IGD. Gunakan Daftarkan Rawat Inap untuk memulai episode rawat inap dari data pendaftaran.">
+      {canAdmit && <ActionButton action="registerVisit" label="Daftarkan pasien" icon="plus" variant="primary" />}
+    </Heading>
+
+    {canAdmit && <Panel title="Pasien terdaftar"
+      subtitle="Pilih pasien yang sudah terdaftar untuk langsung membuka form Registrasi Rawat Inap.">
+      <div className="filters">
+        <label className="search-field">
+          <span>Cari pasien terdaftar</span>
+          <span className="input-icon"><Icon name="search" />
+            <input type="search" value={patientQuery} onChange={event => setPatientQuery(event.target.value)}
+              placeholder="Ketik nama atau nomor RM" />
+          </span>
+        </label>
       </div>
-      {['loket', 'admin'].includes(state.user.role) && <div className="heading-actions">
-        <button className="button primary" type="button" data-action="registerVisit"><Icon name="plus" />Daftarkan pasien</button>
-      </div>}
-    </div>
+      <p className="result-count" role="status">
+        {cleanQuery
+          ? patients.length + ' pasien cocok'
+          : 'Menampilkan ' + shownPatients.length + ' dari ' + patients.length + ' pasien terdaftar'}
+      </p>
+      <DataTable label="Pasien terdaftar" className="patient-table"
+        headers={['Pasien / RM', 'Tanggal lahir', 'Status layanan', 'Aksi']}
+        empty="Tidak ada pasien terdaftar yang cocok dengan pencarian."
+        rows={shownPatients.map(row => ({
+          key: row.rm,
+          cells: [
+            <Patient name={row.name} rm={row.rm} meta={row.gender} />,
+            birthDate(row.birth),
+            row.activeEpisode
+              ? <Badge tone="blue">Dirawat · {row.activeEpisode}</Badge>
+              : row.activeVisit
+                ? <Badge tone="amber">Kunjungan aktif · {row.activeVisit}</Badge>
+                : <Badge tone="green">Siap didaftarkan</Badge>,
+            row.activeEpisode
+              ? <a className="button text" href={'#episode/' + row.activeEpisode}>Buka episode<Icon name="chevron" /></a>
+              : <ActionButton action="admit" label="Daftarkan Rawat Inap" icon="arrow" variant="primary"
+                data={{ rm: row.rm, ...(row.activeVisit ? { visit: row.activeVisit } : {}) }} />,
+          ],
+        }))} />
+    </Panel>}
+
     <section className="panel">
+      <div className="panel-heading">
+        <div><h2>Kunjungan Poli dan IGD</h2><p>Riwayat dan antrean kunjungan asal pendaftaran.</p></div>
+      </div>
       <div className="filters" id="visit-filters">
-        <label className="search-field"><span>Cari pasien</span><span className="input-icon"><Icon name="search" />
+        <label className="search-field"><span>Cari kunjungan</span><span className="input-icon"><Icon name="search" />
           <input name="query" type="search" placeholder="Nama, nomor RM, atau nomor kunjungan" value={filter.query ?? ''}
             onChange={event => onFilter('query', event.target.value)} />
         </span></label>

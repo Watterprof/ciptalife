@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { execute, occupancyReport, RequestError, searchPatients, snapshot } from './src/domain.js';
+import { execute, monthlyReport, occupancyReport, RequestError, searchPatients, snapshot } from './src/domain.js';
 import { users } from './src/master.js';
 import { openStore } from './src/store.js';
 
@@ -62,6 +62,9 @@ export function localServer(filename = process.env.CIPTALIFE_DB ?? './data/cipta
       if (request.method === 'GET' && pathname === '/api/patients') return json(response, 200, searchPatients(store.read(), user, url.searchParams.get('q')));
       if (request.method === 'GET' && pathname === '/api/bor') {
         return json(response, 200, occupancyReport(store.read(), user, url.searchParams.get('start'), url.searchParams.get('end')));
+      }
+      if (request.method === 'GET' && pathname === '/api/monthly') {
+        return json(response, 200, monthlyReport(store.read(), user, url.searchParams.get('month')));
       }
       if (request.method === 'POST' && pathname === '/api/actions') {
         const input = await body(request);

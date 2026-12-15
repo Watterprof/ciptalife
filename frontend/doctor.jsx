@@ -102,13 +102,13 @@ export function VisitDetail({ state, id }) {
   if (!visit) return <><Heading title="Kunjungan tidak tersedia" description="Pilih kunjungan yang berada dalam cakupan akun Anda." /><Empty>Tidak ada kunjungan untuk ditampilkan.</Empty></>;
   const doctor = state.user.role === 'doctor' && visit.serves;
   const open = ['exam', 'examining'].includes(visit.status);
-  const admission = ['loket', 'admin'].includes(state.user.role) && visit.status === 'inpatient' && !visit.episode;
+  const admission = ['loket', 'admin'].includes(state.user.role) && !visit.episode && visit.status !== 'referred';
   const actions = [];
   if (doctor && open) actions.push(<ActionButton key="exam" action="visitExam" label="Catat pemeriksaan" icon="plus" variant="primary" data={{ visit: visit.id }} />,
     <ActionButton key="order" action="visitOrder" label="Order penunjang" icon="flask" data={{ visit: visit.id }} />,
     <ActionButton key="action" action="visitAction" label="Catat tindakan" icon="plus" data={{ visit: visit.id }} />);
   if (doctor && !visit.episode) actions.push(<ActionButton key="decision" action="visitDecision" label={visit.decision ? 'Ubah keputusan' : 'Tetapkan keputusan'} icon="check" variant={open ? 'outline' : 'primary'} data={{ visit: visit.id }} />);
-  if (admission) actions.push(<ActionButton key="admit" action="admit" label="Lanjutkan ke rawat inap" icon="arrow" variant="primary" data={{ visit: visit.id }} />);
+  if (admission) actions.push(<ActionButton key="admit" action="admit" label="Daftarkan Rawat Inap" icon="arrow" variant="primary" data={{ visit: visit.id, rm: visit.rm }} />);
   if (visit.episode && state.episodes.some(episode => episode.id === visit.episode)) actions.push(<a key="episode" className="button outline" href={'#episode/' + visit.episode}>Buka episode {visit.episode}<Icon name="chevron" /></a>);
   const total = (visit.charges ?? []).reduce((sum, line) => sum + (line.subtotal ?? 0), 0);
   const exams = visit.orders.filter(order => order.type !== 'medication');
