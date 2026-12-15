@@ -1,24 +1,27 @@
-import { services } from './master.js';
+import { episodeBill } from './billing.js';
 
-export function sourceCharges(episode) {
-  return [
-    ...episode.placements.map(place => ({
-      id: place.id, label: 'Kamar · ' + place.bed, tariff: 'KAMAR-' + place.bed.split('-')[0],
-      start: place.start, end: place.end, quantity: place.end ? (Date.parse(place.end) - Date.parse(place.start)) / 3_600_000 : null,
-      unit: 'jam',
-    })),
-    ...episode.actions.map(action => {
-      const service = services.find(item => item.id === action.service);
-      return { id: action.id, label: service.name, tariff: service.tariff, start: action.at, end: null, quantity: action.qty, unit: 'tindakan' };
-    }),
-  ].map(item => ({ ...item, registration: episode.registration, status: 'Menunggu aturan tarif' }));
-}
-
+// Pengiriman simulasi memakai baris biaya yang sama dengan halaman Kasir; status pengiriman terpisah dari pembayaran.
 export function simulatedCashier(state, episode, actor, now) {
-  const previous = state.billing[episode.id] ?? {};
-  const items = { ...previous.items };
-  for (const charge of sourceCharges(episode)) items[charge.id] = charge;
-  state.billing[episode.id] = { items, at: now, by: actor.id, status: 'Terkirim ke kasir simulasi' };
+  const previous = state.billing[episode.id];
+  const record = state.bills?.[episode.id];
+  const billNumber = record?.billNumber ?? previous?.billNumber ?? ('TAG-' + episode.id);
+  const queueNumber = previous?.queueNumber ?? ('KSR-' + episode.id);
+  // Kunci per baris sumber: kirim ulang mengganti baris yang sama, bukan menambah baris ganda.
+  const items = Object.fromEntries(episodeBill(state, episode, now).lines.map(line => [line.key, { ...line, registration: episode.registration }]));
+  state.billing[episode.id] = {
+    items,
+    at: now,
+    by: actor.id,
+    queued: true,
+    billNumber,
+    queueNumber,
+    status: 'Terkirim ke antrean kasir',
+    sends: (previous?.sends ?? 0) + 1,
+    firstAt: previous?.queued ? previous.firstAt ?? previous.at : now,
+    firstTotal: previous?.queued && Object.hasOwn(previous, 'firstTotal') ? previous.firstTotal
+      : Object.values(previous?.queued ? previous.items ?? items : items)
+      .reduce((total, line) => total + (line.subtotal ?? 0), 0),
+  };
   return Object.keys(items).length;
 }
 

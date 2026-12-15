@@ -3,19 +3,11 @@ import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { execute, occupancyReport, RequestError, snapshot } from './src/domain.js';
+import { execute, monthlyReport, occupancyReport, RequestError, searchPatients, snapshot } from './src/domain.js';
 import { users } from './src/master.js';
 import { openStore } from './src/store.js';
 
-const assetPaths = {
-  '/': ['index.html', 'text/html; charset=utf-8'],
-  '/styles.css': ['styles.css', 'text/css; charset=utf-8'],
-  '/app.js': ['app.js', 'text/javascript; charset=utf-8'],
-  '/ui.js': ['ui.js', 'text/javascript; charset=utf-8'],
-  '/views.js': ['views.js', 'text/javascript; charset=utf-8'],
-  '/forms.js': ['forms.js', 'text/javascript; charset=utf-8'],
-  '/assets/logo.avif': ['assets/logo.avif', 'image/avif'],
-};
+const assetTypes = { js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8', avif: 'image/avif' };
 const defaultUser = users.find(user => user.id === 'admin');
 
 function json(response, status, data, headers = {}) {
@@ -67,24 +59,41 @@ export function localServer(filename = process.env.CIPTALIFE_DB ?? './data/cipta
         return json(response, 200, data, { 'Set-Cookie': 'ciptalife_session=' + session + '; Path=/; HttpOnly; SameSite=Strict' });
       }
       if (request.method === 'GET' && pathname === '/api/state') return json(response, 200, snapshot(store.read(), user));
+      if (request.method === 'GET' && pathname === '/api/patients') return json(response, 200, searchPatients(store.read(), user, url.searchParams.get('q')));
       if (request.method === 'GET' && pathname === '/api/bor') {
         return json(response, 200, occupancyReport(store.read(), user, url.searchParams.get('start'), url.searchParams.get('end')));
+      }
+      if (request.method === 'GET' && pathname === '/api/monthly') {
+        return json(response, 200, monthlyReport(store.read(), user, url.searchParams.get('month')));
       }
       if (request.method === 'POST' && pathname === '/api/actions') {
         const input = await body(request);
         const result = store.write(state => execute(state, user, input));
         return json(response, 200, result);
       }
-      if (request.method === 'GET' && Object.hasOwn(assetPaths, pathname)) {
-        const [path, type] = assetPaths[pathname];
-        const bytes = await readFile(new URL('./public/' + path, import.meta.url));
-        response.writeHead(200, { 'Content-Type': type, 'Cache-Control': 'no-cache' });
-        return response.end(bytes);
+      if (request.method === 'GET') {
+        const asset = /^\/assets\/[a-zA-Z0-9_-]+\.(js|css|avif)$/.exec(pathname);
+        const originalLogo = pathname === '/assets/logo.avif';
+        if (pathname === '/' || asset) {
+          const path = pathname === '/' ? './dist/index.html' : (originalLogo ? './public' : './dist') + pathname;
+          try {
+            const bytes = await readFile(new URL(path, import.meta.url));
+            response.writeHead(200, {
+              'Content-Type': asset ? assetTypes[asset[1]] : 'text/html; charset=utf-8',
+              'Cache-Control': asset && !originalLogo ? 'public, max-age=31536000, immutable' : 'no-cache',
+            });
+            return response.end(bytes);
+          } catch (error) {
+            if (error.code !== 'ENOENT') throw error;
+            if (pathname === '/') throw new RequestError(503, 'Build frontend belum tersedia. Jalankan npm run build.');
+            throw new RequestError(404, 'Aset tidak ditemukan.');
+          }
+        }
       }
       throw new RequestError(404, 'Halaman tidak ditemukan.');
     } catch (error) {
       if (!(error instanceof RequestError)) console.error(error);
-      json(response, error.status ?? 500, { error: error.status ? error.message : 'Demo lokal mengalami gangguan. Coba lagi.' });
+      json(response, error.status ?? 500, error.status ? { error: error.message, ...error.data } : { error: 'Demo lokal mengalami gangguan. Coba lagi.' });
     }
   });
   server.on('close', () => store.close());
@@ -93,5 +102,12 @@ export function localServer(filename = process.env.CIPTALIFE_DB ?? './data/cipta
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   const port = Number(process.env.CIPTALIFE_PORT ?? 3000);
-  localServer().listen(port, '127.0.0.1', () => console.log('CiptaLife tersedia di http://127.0.0.1:' + port));
+  const server = localServer();
+  server.on('error', error => {
+    if (error.code !== 'EADDRINUSE') throw error;
+    console.error('Port ' + port + ' sudah dipakai proses lain, kemungkinan server CiptaLife versi lama yang masih berjalan.\n' +
+      'Hentikan proses itu (Get-NetTCPConnection -LocalPort ' + port + ' lalu Stop-Process -Id <PID>) atau pilih port lain dengan $env:CIPTALIFE_PORT.');
+    process.exit(1);
+  });
+  server.listen(port, '127.0.0.1', () => console.log('CiptaLife tersedia di http://127.0.0.1:' + port));
 }

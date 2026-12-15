@@ -3,9 +3,22 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "engines": { "node": ">=24" },
+  "engines": {
+    "node": ">=24"
+  },
   "scripts": {
-    "start": "node server.js",
-    "test": "node --test"
+    "build": "vite build --configLoader native",
+    "start": "npm run build && node server.js",
+    "test": "node --test",
+    "seed:demo": "node scripts/demo-data.js seed",
+    "reset:demo": "node scripts/demo-data.js reset --confirm"
+  },
+  "dependencies": {
+    "html-react-parser": "5.2.17",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "vite": "6.4.6"
   }
 }
